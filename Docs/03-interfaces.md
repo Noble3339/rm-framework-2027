@@ -158,8 +158,9 @@ bsp_err_e bsp_uart_register_rx_cb(uint8_t port, bsp_uart_rx_cb_t cb);
 | `mod_motor.h` | `mod_motor.c`（走 bsp_can） | —（依赖总线） |
 | `mod_mpu6050.h` | `mod_mpu6050.c`（走 bsp_i2c） | —（依赖硬件） |
 
-> **能测的都拆到 Interface 层了**：错误码、日志、时基、环形缓冲、CAN 位时序
-> 五个纯逻辑模块都有 PC 单元测试，共 5 套件。
+> **能测的都拆到 Interface 层了**：错误码、日志、时基、环形缓冲、CAN 位时序，
+> 加上后来拆出的电机协议、指示灯，**共 7 套件**在 PC 上跑。
+> （套件数会随开发增长，**以 `Tests/host/build.ps1` 的实际输出为准**。）
 > 剩下三个（UART/I2C/CAN 驱动）只能在真机上验，用 HAL 桩做语法体检兜底。
 
 ---
