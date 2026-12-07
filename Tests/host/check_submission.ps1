@@ -107,7 +107,8 @@ $checks = @(
     @{ name = "单元测试";     script = "build.ps1" },
     @{ name = "语法体检";     script = "check_drivers.ps1" },
     @{ name = "分层红线";     script = "check_layering.ps1" },
-    @{ name = "文档完整性";   script = "check_docs.ps1" },`r`n    @{ name = "文档链接";     script = "check_links.ps1" }
+    @{ name = "文档完整性";   script = "check_docs.ps1" },
+    @{ name = "文档链接";     script = "check_links.ps1" }
 )
 foreach ($c in $checks) {
     $sp = Join-Path $here $c.script
