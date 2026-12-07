@@ -1,0 +1,48 @@
+# 行尾与二进制文件规范
+#
+# 为什么需要这个文件：
+#   Windows 上 Git 默认 core.autocrlf 会把 LF 换成 CRLF，
+#   同一个文件在不同机器上 checkout 出来字节不同 → 将来协作者（或评审）clone 后
+#   会出现"整个文件都被改了"的假 diff。
+#   这个文件让行尾规范化，diff 就只反映真正的改动。
+#
+# 另外：把二进制类型显式标出来，Git 就不会尝试做文本 diff / 合并。
+
+* text=auto
+
+# ---- 源码：统一 LF（Keil / gcc / CubeMX 都能正常读）----
+*.c     text eol=lf
+*.h     text eol=lf
+*.md    text eol=lf
+*.txt   text eol=lf
+*.py    text eol=lf
+*.json  text eol=lf
+*.yml   text eol=lf
+
+# ---- Windows 脚本：保留 CRLF（PowerShell 5.1 更稳）----
+*.ps1   text eol=crlf
+*.bat   text eol=crlf
+*.cmd   text eol=crlf
+
+# ---- 工程文件：Keil / CubeMX 自己管行尾，别动 ----
+*.uvprojx  -text
+*.uvoptx   -text
+*.ioc      -text
+
+# ---- 二进制：一律不做文本处理 ----
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.gif   binary
+*.pdf   binary
+*.zip   binary
+*.rar   binary
+*.7z    binary
+*.mp4   binary
+*.mov   binary
+*.hex   binary
+*.bin   binary
+*.axf   binary
+*.o     binary
+*.a     binary
+*.lib   binary
