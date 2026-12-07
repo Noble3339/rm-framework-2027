@@ -153,3 +153,23 @@ powershell -ExecutionPolicy Bypass -File .\check_submission.ps1
 
 > **这 4 项恰好就是"还差什么"的完整答案**：
 > 提交记录、远端仓库、演示视频 —— 三件都要人来按；剩下一项是它们的连带结果。
+---
+
+## 七、配远端 + 首次推送（用脚本）
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\Tools\setup-remote.ps1 -Url "https://gitee.com/你的名字/rm-framework-2027.git"
+```
+
+脚本会：校验地址 → 配置 `origin` → 推送 → **用 `ls-remote` 确认远端真有分支**。
+
+推送失败时它会翻译成人话：
+
+| 报错 | 含义 |
+|---|---|
+| Authentication failed / 403 | 密码不对。**GitHub 要用 Personal Access Token 当密码** |
+| repository not found / 404 | 地址错，或远端仓库还没创建 |
+| src refspec master does not match any | 本地分支名不是 master（用 `-Branch` 指定） |
+| large files / exceeds limit | 有大文件（视频别提交，见 `Docs/video/README.md`） |
+
+> 推完之后**开无痕窗口点一次链接**——自己登录着看不出权限问题。
