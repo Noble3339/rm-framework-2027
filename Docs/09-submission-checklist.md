@@ -157,6 +157,9 @@ powershell -ExecutionPolicy Bypass -File .\check_submission.ps1
 
 ## 七、配远端 + 首次推送（用脚本）
 
+> ✅ **已完成**：远端 `origin` 已配置并推送成功。
+> 仓库地址：<https://github.com/Noble3339/rm-framework-2027>
+
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\Tools\setup-remote.ps1 -Url "https://gitee.com/你的名字/rm-framework-2027.git"
 ```

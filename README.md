@@ -2,6 +2,8 @@
 
 Omnissiah Link 战队 · 2027 赛季电控组招新考核 **任务 01 · Frameworks** 交付仓库。
 
+**仓库地址**：<https://github.com/Noble3339/rm-framework-2027>
+
 > 作者：沈奕辰（电控）
 > 截止：**2027-02-21 23:59**
 > 交付物：Git 仓库（完整 commit）· 开发文档 · 测试视频 · AI Session 记录
