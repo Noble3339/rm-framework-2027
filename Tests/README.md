@@ -21,8 +21,9 @@ Tests/
     │   ├── test_mod_motor_proto.c   大疆电调协议（大端、限幅、13 位角度）
     │   └── test_mod_led.c           指示灯状态机（用假 GPIO）
     │
-    ├── 自动检查（7 个脚本）
+    ├── 自动检查（8 个脚本）
     │   ├── build.ps1                编译 + 运行全部单元测试
+    │   ├── check_scripts.ps1        脚本自检：所有 .ps1 必须能被解析
     │   ├── check_drivers.ps1        驱动/任务层语法体检（HAL + FreeRTOS 桩）
     │   ├── check_layering.ps1       架构红线：Interface 层不许碰硬件
     │   ├── check_docs.ps1           文档完整性：头文件函数都在文档里
