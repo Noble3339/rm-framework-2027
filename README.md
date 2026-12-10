@@ -53,6 +53,7 @@ LL / CMSIS（寄存器级 / 内核）
 | `Tests/host/` | PC 端测试与四道自动检查 | [README](Tests/README.md) |
 
 > 板子到手第一件事：看 [上机调试手册](Docs/10-bringup-manual.md)。
+> 想直接编译：打开 [Projects/rm-c8t6-keil](Projects/README.md)（Keil 工程，clone 即用）。
 > 想知道还差什么：跑 `Tests/host/check_submission.ps1`。
 
 ---

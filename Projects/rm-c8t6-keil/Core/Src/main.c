@@ -1,0 +1,269 @@
+/**
+ * @file    main.c
+ * @brief   RM 框架 · C8T6 最小可跑工程
+ *
+ * 目标：让框架在 STM32F103C8T6 上**真的跑起来**，产出第一份真机证据：
+ *   1. TIM4 提供 1ms 时基（C8T6 没有 TIM6，这是与 ZET6 的结构性差异）
+ *   2. PC13 LED 以 1Hz 心跳闪烁（mod_led 模块驱动，不用裸 GPIO）
+ *   3. 每 1 秒通过 USART1 输出一行 alive 日志（走 bsp_log → bsp_uart）
+ *
+ * 【2026-12-07 夜·加固】现象：下载成功但 LED 不闪。
+ *   最可能的原因之一是 **HSE 8MHz 晶振不起振**（蓝色最小板常见），
+ *   此时 HAL_RCC_OscConfig 返回错误 → Error_Handler() → while(1) → 灯永远不闪。
+ *
+ *   所以本次改为两级时钟：
+ *     先试 HSE 72MHz；起振失败则**自动降级到 HSI 64MHz**，让程序照常跑。
+ *   同时 TIM4 的预分频**按实际时钟现算**，两种时钟下 1ms 都准确。
+ *
+ *   这样"灯不闪"这个信息就变成了诊断依据：
+ *     - 灯闪 → 板子好，时钟起来了（若是 HSI 说明晶振坏了，但程序能跑）
+ *     - 灯不闪 → 不是时钟问题，去查 BOOT0 / 复位 / 板子
+ */
+#include "main.h"
+
+#define LOG_TAG "APP"
+
+#include "bsp_err.h"
+#include "bsp_log.h"
+#include "bsp_log_uart.h"
+#include "bsp_tick.h"
+#include "bsp_gpio.h"
+#include "bsp_uart.h"
+#include "mod_led.h"
+
+/* ---------------- 句柄 ---------------- */
+TIM_HandleTypeDef htim4;    /* 1ms 时基（C8T6 的 port 表指向它） */
+UART_HandleTypeDef huart1;  /* 调试串口 PA9/PA10 */
+
+/*
+ * 这个句柄本工程**不再使用**（时基从 TIM2 改成了 TIM4）。
+ * 但 stm32f1xx_it.c 里保留着 CubeMX 生成的 TIM2_IRQHandler，
+ * 它引用了 htim2 —— 不定义就会在链接阶段报 undefined symbol。
+ * 所以保留这一行，并在此说明原因（比删掉中断入口更保守）。
+ */
+TIM_HandleTypeDef htim2;
+
+/* 1 = 晶振没起来，正在用内部 HSI 跑 */
+static uint8_t s_clk_fallback = 0u;
+
+static void SystemClock_Config(void);
+static void MX_GPIO_Init(void);
+static void MX_USART1_UART_Init(void);
+static void MX_TIM4_Init(void);
+void Error_Handler(void);
+
+/**
+ * @brief TIM4 中断入口。
+ * @note  这里只转给 HAL，HAL 再回调 HAL_TIM_PeriodElapsedCallback，
+ *        由 bsp_hal_callback.c 转成 bsp_tick_inc()。
+ */
+void TIM4_IRQHandler(void)
+{
+    HAL_TIM_IRQHandler(&htim4);
+}
+
+int main(void)
+{
+    bsp_uart_cfg_t uart_cfg;
+    uint32_t       last_tick;
+    uint32_t       last_log;
+
+    /* ---- CubeMX 生成的初始化 ---- */
+    HAL_Init();
+    SystemClock_Config();
+    MX_GPIO_Init();
+    MX_USART1_UART_Init();
+    MX_TIM4_Init();
+
+    /* ---- 框架初始化（顺序有讲究） ---- */
+    uart_cfg.baudrate = 115200u;
+    (void)bsp_uart_init((uint8_t)BSP_UART_1, &uart_cfg);   /* 先有串口 */
+    (void)bsp_log_bind_uart();                             /* 再把日志接到串口 */
+
+    log_info("boot, board=%s", "F103C8");
+    if (s_clk_fallback) {
+        log_warn("HSE failed, fallback to HSI %lu Hz",
+                 (unsigned long)HAL_RCC_GetHCLKFreq());
+    } else {
+        log_info("clock: HSE %lu Hz", (unsigned long)HAL_RCC_GetHCLKFreq());
+    }
+
+    (void)bsp_tick_init();                                 /* 启动 TIM4，开始走时 */
+    (void)mod_led_init();
+    (void)mod_led_set_mode(MOD_LED_BLINK_SLOW);            /* 1Hz 心跳 */
+    log_info("init done");
+
+    /* ---- 主循环：不用 RTOS，先验证"框架能跑" ---- */
+    last_tick = bsp_tick_ms();
+    last_log  = bsp_tick_ms();
+
+    while (1)
+    {
+        uint32_t now = bsp_tick_ms();
+
+        mod_led_tick(now - last_tick);                     /* 推进指示灯状态机 */
+        last_tick = now;
+
+        if (bsp_tick_is_due(last_log + 1000u))             /* 每秒一行 */
+        {
+            last_log = now;
+            log_info("alive %lu ms", (unsigned long)now);
+        }
+
+        HAL_Delay(10);
+    }
+}
+
+/**
+ * @brief 系统时钟：**两级方案**
+ *
+ *   第一级：HSE 8MHz × 9 = 72MHz（正常情况）
+ *   第二级：HSE 起振失败 → HSI 8MHz/2 × 16 = 64MHz（晶振坏了也能跑）
+ *
+ * @note 为什么不用 Error_Handler：晶振虚焊/损坏在廉价最小板上很常见，
+ *       一旦进死循环就再也看不到任何现象，排查成本极高。
+ */
+static void SystemClock_Config(void)
+{
+    RCC_OscInitTypeDef RCC_OscInitStruct = {0};
+    RCC_ClkInitTypeDef RCC_ClkInitStruct = {0};
+    HAL_StatusTypeDef  st;
+
+    /* ---------- 第一级：HSE ---------- */
+    RCC_OscInitStruct.OscillatorType = RCC_OSCILLATORTYPE_HSE;
+    RCC_OscInitStruct.HSEState       = RCC_HSE_ON;
+    RCC_OscInitStruct.HSEPredivValue = RCC_HSE_PREDIV_DIV1;
+    RCC_OscInitStruct.HSIState       = RCC_HSI_ON;
+    RCC_OscInitStruct.PLL.PLLState   = RCC_PLL_ON;
+    RCC_OscInitStruct.PLL.PLLSource  = RCC_PLLSOURCE_HSE;
+    RCC_OscInitStruct.PLL.PLLMUL     = RCC_PLL_MUL9;       /* 8 × 9 = 72MHz */
+    st = HAL_RCC_OscConfig(&RCC_OscInitStruct);
+
+    if (st != HAL_OK)
+    {
+        /* ---------- 第二级：HSI 兜底 ---------- */
+        s_clk_fallback = 1u;
+
+        RCC_OscInitStruct.PLL.PLLState = RCC_PLL_OFF;      /* 先关 PLL 才能换源 */
+        (void)HAL_RCC_OscConfig(&RCC_OscInitStruct);
+
+        RCC_OscInitStruct.OscillatorType = RCC_OSCILLATORTYPE_HSI;
+        RCC_OscInitStruct.HSIState       = RCC_HSI_ON;
+        RCC_OscInitStruct.PLL.PLLState   = RCC_PLL_ON;
+        RCC_OscInitStruct.PLL.PLLSource  = RCC_PLLSOURCE_HSI_DIV2;
+        RCC_OscInitStruct.PLL.PLLMUL     = RCC_PLL_MUL16;  /* 4 × 16 = 64MHz */
+        if (HAL_RCC_OscConfig(&RCC_OscInitStruct) != HAL_OK)
+        {
+            Error_Handler();      /* 连内部时钟都起不来，只能停 */
+        }
+    }
+
+    RCC_ClkInitStruct.ClockType      = RCC_CLOCKTYPE_HCLK | RCC_CLOCKTYPE_SYSCLK
+                                     | RCC_CLOCKTYPE_PCLK1 | RCC_CLOCKTYPE_PCLK2;
+    RCC_ClkInitStruct.SYSCLKSource   = RCC_SYSCLKSOURCE_PLLCLK;
+    RCC_ClkInitStruct.AHBCLKDivider  = RCC_SYSCLK_DIV1;
+    RCC_ClkInitStruct.APB1CLKDivider = RCC_HCLK_DIV2;      /* APB1 分频，定时器时钟 ×2 */
+    RCC_ClkInitStruct.APB2CLKDivider = RCC_HCLK_DIV1;
+
+    /* 72MHz 与 64MHz 都需要 2 个等待周期 */
+    if (HAL_RCC_ClockConfig(&RCC_ClkInitStruct, FLASH_LATENCY_2) != HAL_OK)
+    {
+        Error_Handler();
+    }
+}
+
+/**
+ * @brief TIM4：1ms 时基
+ *
+ * @note 预分频**按实际时钟现算**，而不是写死 71。
+ *       72MHz → 71；64MHz（HSI 兜底）→ 63。
+ *       写死 71 的话，兜底时 1ms 会变成 1.125ms，心跳就慢 12%。
+ */
+static void MX_TIM4_Init(void)
+{
+    TIM_ClockConfigTypeDef  sClockSourceConfig = {0};
+    TIM_MasterConfigTypeDef sMasterConfig      = {0};
+    uint32_t                tim_hz;
+
+    __HAL_RCC_TIM4_CLK_ENABLE();
+
+    /* 定时器时钟 = PCLK1 × (APB1 分频是否为 1 ? 1 : 2) */
+    tim_hz = HAL_RCC_GetPCLK1Freq();
+    if ((RCC->CFGR & RCC_CFGR_PPRE1) != RCC_CFGR_PPRE1_DIV1)
+    {
+        tim_hz *= 2u;
+    }
+
+    htim4.Instance               = TIM4;
+    htim4.Init.Prescaler         = (uint16_t)((tim_hz / 1000000u) - 1u);   /* → 1MHz */
+    htim4.Init.CounterMode       = TIM_COUNTERMODE_UP;
+    htim4.Init.Period            = 999;                                    /* 1000 次 = 1ms */
+    htim4.Init.ClockDivision     = TIM_CLOCKDIVISION_DIV1;
+    htim4.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
+    if (HAL_TIM_Base_Init(&htim4) != HAL_OK)
+    {
+        Error_Handler();
+    }
+
+    sClockSourceConfig.ClockSource = TIM_CLOCKSOURCE_INTERNAL;
+    if (HAL_TIM_ConfigClockSource(&htim4, &sClockSourceConfig) != HAL_OK)
+    {
+        Error_Handler();
+    }
+
+    sMasterConfig.MasterOutputTrigger = TIM_TRGO_RESET;
+    sMasterConfig.MasterSlaveMode     = TIM_MASTERSLAVEMODE_DISABLE;
+    if (HAL_TIMEx_MasterConfigSynchronization(&htim4, &sMasterConfig) != HAL_OK)
+    {
+        Error_Handler();
+    }
+
+    HAL_NVIC_SetPriority(TIM4_IRQn, 2, 0);
+    HAL_NVIC_EnableIRQ(TIM4_IRQn);
+}
+
+/**
+ * @brief USART1：115200 8N1，PA9=TX / PA10=RX
+ */
+static void MX_USART1_UART_Init(void)
+{
+    huart1.Instance          = USART1;
+    huart1.Init.BaudRate     = 115200;
+    huart1.Init.WordLength   = UART_WORDLENGTH_8B;
+    huart1.Init.StopBits     = UART_STOPBITS_1;
+    huart1.Init.Parity       = UART_PARITY_NONE;
+    huart1.Init.Mode         = UART_MODE_TX_RX;
+    huart1.Init.HwFlowCtl    = UART_HWCONTROL_NONE;
+    huart1.Init.OverSampling = UART_OVERSAMPLING_16;
+    if (HAL_UART_Init(&huart1) != HAL_OK)
+    {
+        Error_Handler();
+    }
+}
+
+/**
+ * @brief GPIO：PC13 = 板载 LED（低电平点亮）
+ */
+static void MX_GPIO_Init(void)
+{
+    GPIO_InitTypeDef GPIO_InitStruct = {0};
+
+    __HAL_RCC_GPIOC_CLK_ENABLE();
+    __HAL_RCC_GPIOA_CLK_ENABLE();
+
+    HAL_GPIO_WritePin(GPIOC, GPIO_PIN_13, GPIO_PIN_SET);   /* 先熄灭 */
+
+    GPIO_InitStruct.Pin   = GPIO_PIN_13;
+    GPIO_InitStruct.Mode  = GPIO_MODE_OUTPUT_PP;
+    GPIO_InitStruct.Pull  = GPIO_NOPULL;
+    GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
+    HAL_GPIO_Init(GPIOC, &GPIO_InitStruct);
+}
+
+void Error_Handler(void)
+{
+    __disable_irq();
+    while (1)
+    {
+    }
+}
