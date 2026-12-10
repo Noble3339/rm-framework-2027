@@ -23,6 +23,16 @@
 
 #define LOG_TAG "APP"
 
+/*
+ * 排障开关：置 1 时不初始化串口与日志。
+ *
+ * 为什么需要它：板子没有 USB-TTL 时，日志只是"发进空气"，
+ * 却可能在 HAL_UART_Transmit 里引入额外等待 —— 排障时先把它排除，
+ * 只留"时钟 → GPIO → 时基 → 心跳"这条最短路径。
+ * 定位完成后改回 0，日志就回来了。
+ */
+#define BSP_BRINGUP_NO_LOG   1
+
 #include "bsp_err.h"
 #include "bsp_log.h"
 #include "bsp_log_uart.h"
@@ -160,6 +170,8 @@ int main(void)
     }
 
     uart_cfg.baudrate = 115200u;
+
+#if (BSP_BRINGUP_NO_LOG == 0)
     progress(2u);   /* 到达第 2 步：串口初始化 */
     if (bsp_uart_init((uint8_t)BSP_UART_1, &uart_cfg) != BSP_OK) {
         fail_beacon(2u);
@@ -176,6 +188,9 @@ int main(void)
     } else {
         log_info("clock: HSE %lu Hz", (unsigned long)HAL_RCC_GetHCLKFreq());
     }
+#else
+    (void)uart_cfg;          /* 排障模式下不碰串口与日志 */
+#endif
 
     progress(4u);   /* 到达第 4 步：时基启动 */
     if (bsp_tick_init() != BSP_OK) {                       /* 启动 TIM4，开始走时 */
