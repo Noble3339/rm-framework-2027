@@ -1,17 +1,13 @@
 /**
  * @file    bsp_uart_f1.c
- * @brief   STM32F1 系列串口驱动（USART + 中断接收环形缓冲）。
- *
+ * @brief   STM32F1 系列串口驱动（USART + 中断接收环形缓冲）�? *
  * 支持三种工作方式（考核要求 3）：
- *   阻塞 `bsp_uart_send`       —— 简单可靠，会占住 CPU
- *   中断 `bsp_uart_send_it`    —— 立即返回，完成靠回调
- *   DMA  `bsp_uart_send_dma`   —— 数据由硬件搬，CPU 不参与
- *
+ *   阻塞 `bsp_uart_send`       —�?简单可靠，会占�?CPU
+ *   中断 `bsp_uart_send_it`    —�?立即返回，完成靠回调
+ *   DMA  `bsp_uart_send_dma`   —�?数据由硬件搬，CPU 不参�? *
  * 接收采用"中断 + 内部环形缓冲"：中断里把每个字节推进缓冲，
- * 任务侧用 bsp_uart_rx_read() 非阻塞取，永远不会阻塞在串口上。
- *
- * @note 业务代码不允许直接调用本文件的内部函数，只认 bsp_uart.h。
- */
+ * 任务侧用 bsp_uart_rx_read() 非阻塞取，永远不会阻塞在串口上�? *
+ * @note 业务代码不允许直接调用本文件的内部函数，只认 bsp_uart.h�? */
 #include "bsp_uart.h"
 #include "bsp_uart_priv.h"
 #include "bsp_port.h"
@@ -20,14 +16,14 @@
 
 #define LOG_TAG "UART"
 
-#define BSP_UART_RX_BUFSZ 256u      /* 必须是 2 的幂 */
+#define BSP_UART_RX_BUFSZ 256u      /* 必须�?2 的幂 */
 
 typedef struct {
     UART_HandleTypeDef *huart;
     bsp_uart_rx_cb_t    rx_cb;
     bsp_uart_tx_cb_t    tx_cb;
     volatile uint8_t    tx_busy;
-    uint8_t             rx_byte;                    /* 逐字节中断接收的落脚点 */
+    uint8_t             rx_byte;                    /* 逐字节中断接收的落脚�?*/
     uint8_t             rx_mem[BSP_UART_RX_BUFSZ];
     bsp_ringbuf_t       rx_rb;
     uint8_t             inited;
@@ -35,7 +31,7 @@ typedef struct {
 
 static uart_ctx_t s_ctx[BSP_UART_MAX];
 
-/* 串口端口 → HAL 句柄。目前 port 表只提供 USART1，其余返回 NULL。 */
+/* 串口端口 �?HAL 句柄。目�?port 表只提供 USART1，其余返�?NULL�?*/
 static UART_HandleTypeDef *handle_of(uint8_t port)
 {
     switch (port) {
@@ -44,7 +40,7 @@ static UART_HandleTypeDef *handle_of(uint8_t port)
     }
 }
 
-/* HAL 句柄 → 串口序号（中断回调里用） */
+/* HAL 句柄 �?串口序号（中断回调里用） */
 static int port_of(UART_HandleTypeDef *huart)
 {
     uint8_t i;
@@ -119,7 +115,7 @@ bsp_err_e bsp_uart_send(uint8_t port, const uint8_t *buf, uint16_t len, uint32_t
 
     {
         HAL_StatusTypeDef st = HAL_UART_Transmit(c->huart, (uint8_t *)buf, len, to_ms);
-        if (st == HAL_BUSY)    { return BSP_ERR_BUSY; }    /* DMA/IT 正在发，别报成超时 */
+        if (st == HAL_BUSY)    { return BSP_ERR_BUSY; }    /* DMA/IT 正在发，别报成超�?*/
         if (st == HAL_TIMEOUT) { return BSP_ERR_TIMEOUT; }
         if (st != HAL_OK)      { return BSP_ERR_IO; }
     }
@@ -151,6 +147,13 @@ bsp_err_e bsp_uart_send_dma(uint8_t port, const uint8_t *buf, uint16_t len)
     c = &s_ctx[port];
     if (!c->inited)     { return BSP_ERR_STATE; }
     if (c->tx_busy)     { return BSP_ERR_BUSY; }
+
+    /* DMA ͨ��û�� MSP �� LinkDMA ʱ�����Բ��ܽ� HAL_UART_Transmit_DMA��
+     * ���ڲ���ֱ��д huart->hdmatx->XferCpltCallback���� hdmatx �� NULL
+     * �� д�� 0x000000xx��F1 ����ε�ַ������ Flash���� ���ߴ��� �� HardFault��
+     * 2026-12-10 ʵ��ȹ���RTOS Ŀ�����־���ϵ�͹��� HardFault��
+     * ���� STATE�����ϲ㣨bsp_log_uart�����˵��������� ���� ��һ�㣬��������� */
+    if (c->huart->hdmatx == 0) { return BSP_ERR_STATE; }
 
     c->tx_busy = 1u;
     if (HAL_UART_Transmit_DMA(c->huart, (uint8_t *)buf, len) != HAL_OK) {
@@ -204,7 +207,7 @@ bsp_err_e bsp_uart_rx_start(uint8_t port)
     c = &s_ctx[port];
     if (!c->inited) { return BSP_ERR_STATE; }
 
-    /* 先收 1 个字节，回调里再 arm 下一字节（典型 HAL 用法） */
+    /* 先收 1 个字节，回调里再 arm 下一字节（典�?HAL 用法�?*/
     if (HAL_UART_Receive_IT(c->huart, &c->rx_byte, 1u) != HAL_OK) {
         log_err("rx start failed");
         return BSP_ERR_IO;
@@ -243,7 +246,7 @@ bsp_err_e bsp_uart_register_tx_cb(uint8_t port, bsp_uart_tx_cb_t cb)
 }
 
 /* ------------------------------------------------------------------ */
-/* 给 bsp_hal_callback.c 用的内部入口（不在公共头文件暴露）             */
+/* �?bsp_hal_callback.c 用的内部入口（不在公共头文件暴露�?            */
 /* ------------------------------------------------------------------ */
 
 void bsp_uart_on_rx_complete(UART_HandleTypeDef *huart)
@@ -258,7 +261,7 @@ void bsp_uart_on_rx_complete(UART_HandleTypeDef *huart)
     /* 1. 把刚收到的字节推进环形缓冲（满了就丢，绝不阻塞） */
     (void)bsp_ringbuf_putc(&c->rx_rb, c->rx_byte);
 
-    /* 2. 用户回调（在中断上下文，回调里只许搬数据） */
+    /* 2. 用户回调（在中断上下文，回调里只许搬数据�?*/
     if (c->rx_cb) {
         c->rx_cb((uint8_t)p, &c->rx_byte, 1u);
     }
@@ -287,7 +290,7 @@ void bsp_uart_on_error(UART_HandleTypeDef *huart)
     c = &s_ctx[p];
     c->tx_busy = 0u;
 
-    /* 出错后必须重新 arm，否则串口从此再也收不到数据（静默失效的经典来源） */
+    /* 出错后必须重�?arm，否则串口从此再也收不到数据（静默失效的经典来源�?*/
     if (c->inited) {
         (void)HAL_UART_Receive_IT(c->huart, &c->rx_byte, 1u);
     }

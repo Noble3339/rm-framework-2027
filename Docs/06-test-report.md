@@ -714,6 +714,18 @@ Total ROM Size (Code + RO Data + RW Data)      30340  (29.63kB)
 > 教训：**副本 = 未来某天的旧代码。** 当初加镜像的理由是"Keil 相对路径不好写"，
 > 实际上 `../../../BSP/...` 一样能写 —— 这个理由从来没成立过。
 
+**第三个坑（镜像修好后立刻暴露）：日志走 DMA，但工程里没配 DMA**
+
+| 项 | 内容 |
+|---|---|
+| 现象 | 换到真实 BSP 源码后编译 0 error，但上电进调试立刻挂在 `stm32f1xx_it.c` 的 `HardFault_Handler`（`while(1)` 那行） |
+| 根因 | RTOS 目标把日志打开（`BSP_BRINGUP_NO_LOG=0`），而日志 sink 优先走 `bsp_uart_send_dma()` → `HAL_UART_Transmit_DMA()`。这个工程的 `HAL_UART_MspInit` **没有配 DMA**（没有 `__HAL_LINKDMA`），`huart->hdmatx` 是 NULL；HAL 里紧接着就是 `huart->hdmatx->XferCpltCallback = ...` —— **写 NULL 指针 + 0x28**，而 F1 上 0x00000000 这段别名到 Flash，写 Flash 未解锁 → 总线错误 → HardFault |
+| 为什么以前没炸 | 裸机目标一直是 `BSP_BRINGUP_NO_LOG=1`，**日志路径从来没在真机上跑过**。一开日志就炸，说明这条路径是"写了但没验证" |
+| 改法 | `bsp_uart_send_dma()` 里加空指针守卫：`hdmatx == 0` 直接返回 `BSP_ERR_STATE`，让 `bsp_log_uart` 回退到阻塞发送（慢一点，但不会崩）。**这是"降级"而不是"修好"**：真正的 DMA 需要补 `HAL_UART_MspInit` 里的 DMA1_Channel4 + `DMA1_Channel4_IRQHandler`（记为 W5 待办） |
+| 顺带 | 把 `HardFault_Handler` 从"while(1) 空转"改成**取证版**：naked 函数取异常帧（按 EXC_RETURN 选 MSP/PSP），把 `g_fault_pc` / `g_fault_lr` / `g_fault_cfsr` 存进全局，Watch 里直接看 |
+
+> 这条的教训和镜像那条是同一个：**"代码写了"不等于"路径跑过"。**
+> 8 道检查、0 error，都挡不住"这条语句从来没被执行过"。
 **顺手挖出的两个真问题（不是工具链的锅）**：
 
 | # | 问题 | 影响 |

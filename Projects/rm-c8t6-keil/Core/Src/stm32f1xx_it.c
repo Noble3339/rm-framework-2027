@@ -81,15 +81,47 @@ void NMI_Handler(void)
 /**
   * @brief This function handles Hard fault interrupt.
   */
-void HardFault_Handler(void)
-{
-  /* USER CODE BEGIN HardFault_IRQn 0 */
+/*
+ * ================== 硬故障取证（2026-12-10 加） ==================
+ *
+ * 为什么不再用 while(1) 空转：
+ *   以前一 HardFault，能看到的只有"停在这一行"，然后全靠猜。
+ *   现在把出错时的 PC / LR / CFSR 存进全局变量 —— 进调试后
+ *   在 Watch 里看 g_fault_pc，就能反查是哪条指令炸的（至少能定位到函数）。
+ *
+ * 异常压栈顺序（Cortex-M3）：
+ *   frame[0]=R0 [1]=R1 [2]=R2 [3]=R3 [4]=R12 [5]=LR [6]=PC [7]=xPSR
+ * 帧在哪个栈上由 EXC_RETURN（LR 的 bit2）决定：
+ *   bit2=0 -> 主栈 MSP；bit2=1 -> 任务栈 PSP。
+ *
+ * 所以必须用 naked 函数：普通 C 函数一进函数体就先压栈，
+ * 那时 MSP 已经变了，读到的帧就是错的。
+ */
+volatile uint32_t g_fault_pc;
+volatile uint32_t g_fault_lr;
+volatile uint32_t g_fault_cfsr;
 
-  /* USER CODE END HardFault_IRQn 0 */
-  while (1)
+__attribute__((naked)) void HardFault_Handler(void)
+{
+  __asm volatile (
+      "tst   lr, #4        \n"
+      "ite eq              \n"
+      "mrseq r0, msp       \n"
+      "mrsne r0, psp       \n"
+      "b     hard_fault_c  \n"
+  );
+}
+
+void hard_fault_c(uint32_t *frame)
+{
+  g_fault_lr   = frame[5];
+  g_fault_pc   = frame[6];
+  g_fault_cfsr = SCB->CFSR;
+
+  __disable_irq();
+  for (;;)
   {
-    /* USER CODE BEGIN W1_HardFault_IRQn 0 */
-    /* USER CODE END W1_HardFault_IRQn 0 */
+    /* 停在这里：Watch 里读 g_fault_pc / g_fault_lr / g_fault_cfsr */
   }
 }
 
