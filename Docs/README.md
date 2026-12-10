@@ -14,6 +14,7 @@
 | [08-verification-summary.md](08-verification-summary.md) | **一页看完所有验证数据** | 🟢 已就绪 |
 | [09-submission-checklist.md](09-submission-checklist.md) | 提交四件套自查 + 邮件模板 + 倒排时间 | 🟢 已就绪 |
 | [10-bringup-manual.md](10-bringup-manual.md) | **上机调试手册**：烧录→串口→I2C→CAN→换芯片 | 🟢 已就绪 |
+| [11-freertos-integration.md](11-freertos-integration.md) | **FreeRTOS 集成**：SysTick 冲突、优先级、RAM 预算、栈水位验证 | 🟡 待真机验证 |
 | `Tests/host/check_submission.ps1` | **上面那张清单的可执行版**（退出码即结论） | 🟢 已就绪 |
 | [ai-sessions/](ai-sessions/) | 与 AI Agent 的对话记录（**考核要求提交**） | 🟢 持续追加 |
 | [weekly/](weekly/) | 每周复盘，是本文档的素材来源 | 🟢 W1 起 |

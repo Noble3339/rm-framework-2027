@@ -84,3 +84,16 @@ TIM4 预分频按实际时钟现算（72MHz→71，64MHz→63），两种情况�
 `.gitignore` 已排除 `*.hex / *.axf / *.map / *.o / Objects/ / Listings/`。
 
 **编译产物可以由源码重建，提交它们只会让 diff 变成噪音。**
+
+---
+
+## freertos/ · FreeRTOS 集成所需的两个文件
+
+```
+Projects/freertos/
+├── FreeRTOSConfig.h               四个任务的优先级/栈/堆都调好了
+└── stm32f1xx_hal_timebase_tim.c   把 HAL 时基从 SysTick 换到 TIM3
+```
+
+**为什么要换**：FreeRTOS 独占 SysTick，HAL 也依赖 SysTick —— 必须分开。
+详细步骤见 [../Docs/11-freertos-integration.md](../Docs/11-freertos-integration.md)。
