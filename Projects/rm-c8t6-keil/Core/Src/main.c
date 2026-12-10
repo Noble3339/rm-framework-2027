@@ -30,8 +30,16 @@
  * 却可能在 HAL_UART_Transmit 里引入额外等待 —— 排障时先把它排除，
  * 只留"时钟 → GPIO → 时基 → 心跳"这条最短路径。
  * 定位完成后改回 0，日志就回来了。
+ *
+ * 现在加了 #ifndef：允许**按 Keil 目标**覆盖，不用改这个文件。
+ *   rm-c8t6       目标：不定义 → 默认 1（排障模式，最短路径）
+ *   rm-c8t6-rtos  目标：Define 里加 BSP_BRINGUP_NO_LOG=0（要日志做 RTOS 证据）
+ * 为什么这样做：两个目标共用同一个 main.c，改宏不该靠"手工改源码再改回来"——
+ * 那种操作一定会忘，而忘了的表现是"视频里没有日志"。
  */
+#ifndef BSP_BRINGUP_NO_LOG
 #define BSP_BRINGUP_NO_LOG   1
+#endif
 
 #include "bsp_err.h"
 #include "bsp_log.h"
@@ -40,6 +48,10 @@
 #include "bsp_gpio.h"
 #include "bsp_uart.h"
 #include "mod_led.h"
+
+#if defined(BSP_RTOS)
+#include "app_tasks.h"      /* 只有 RTOS 目标才链接任务层 */
+#endif
 
 /* ---------------- 句柄 ---------------- */
 TIM_HandleTypeDef htim4;    /* 1ms 时基（C8T6 的 port 表指向它） */
@@ -252,6 +264,25 @@ int main(void)
     (void)mod_led_set_mode(MOD_LED_BLINK_SLOW);            /* 1Hz 心跳 */
     log_info("init done");
 
+#if defined(BSP_RTOS)
+    /*
+     * ---------------- RTOS 路线 ----------------
+     * 初始化已经全部在调度器启动之前做完（这是 FreeRTOS 的硬要求：
+     * vTaskStartScheduler() 一旦调用就不返回，之后再想初始化外设就晚了）。
+     *
+     * app_tasks_start() 内部：建队列/互斥量 → 建 5 个任务 → vTaskStartScheduler()。
+     * 正常情况**永远不返回**；一旦返回，只可能是堆不够（xTaskCreate 失败）。
+     * 所以这里用 5 快闪兜底报错，而不是静默死掉。
+     */
+    (void)last_tick;
+    (void)last_log;
+
+    log_info("rtos: starting scheduler");
+    (void)app_tasks_start();
+
+    log_err("rtos: scheduler returned (heap too small?)");
+    fail_beacon(5u);
+#else
     /* ---- 主循环：不用 RTOS，先验证"框架能跑" ---- */
     last_tick = bsp_tick_ms();
     last_log  = bsp_tick_ms();
@@ -271,6 +302,7 @@ int main(void)
 
         HAL_Delay(10);
     }
+#endif
 }
 
 /**

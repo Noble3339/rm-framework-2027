@@ -13,6 +13,19 @@
 #ifndef FREERTOS_CONFIG_H
 #define FREERTOS_CONFIG_H
 
+/*
+ * configCPU_CLOCK_HZ 用 SystemCoreClock —— 它由 CMSIS 的 system_stm32f1xx.c 维护，
+ * 在 HAL_RCC_ClockConfig() 之后会自动变成 72MHz（或 HSI 兜底的 64MHz）。
+ *
+ * 为什么不能写死 72000000：
+ *   本工程的 SystemClock_Config() 有 HSI 兜底分支（晶振不起振时降到 64MHz）。
+ *   写死 72MHz 的话，兜底时 SysTick 重装值偏大 12.5% → 所有节拍慢 12.5%，
+ *   而 bsp_tick（TIM4）是按实际时钟现算的 —— 两路时基会持续拉开差距。
+ *
+ * tasks.c 等内核文件不包含 CMSIS 头，所以这里必须显式extern一次。
+ */
+extern uint32_t SystemCoreClock;
+
 /* ---------------- 调度器基本行为 ---------------- */
 
 #define configUSE_PREEMPTION                    1   /* 抢占式：控制环不能被别的任务拖住 */
@@ -39,7 +52,17 @@
 
 #define configSUPPORT_STATIC_ALLOCATION         0
 #define configSUPPORT_DYNAMIC_ALLOCATION        1
-#define configTOTAL_HEAP_SIZE                   (6u * 1024u)  /* C8T6 只有 20KB RAM，先给 6KB */
+/*
+ * 10KB —— 这个数字是算出来的，不是拍的（明细见 Docs/11 §四）：
+ *   5 个任务栈 1152 字 = 4608 B + 5 个 TCB ≈ 460 B
+ *   idle 512 B + TCB / timer 512 B + TCB（configUSE_TIMERS = 1）
+ *   2 个队列 ≈ 336 B / 2 个互斥量 ≈ 160 B / heap_4 块头 ≈ 100 B
+ *   合计 ≈ 6.7KB，留 1.5 倍余量 → 10KB
+ *
+ * C8T6 只有 20KB：静态区 ≈ 2KB + 本堆 10KB = 12KB，余 8KB 给栈与临时量，够。
+ * ZET6（64KB）可放到 24KB，本值不影响移植。
+ */
+#define configTOTAL_HEAP_SIZE                   (10u * 1024u)
 
 /* ---------------- 钩子（出问题时能告诉你原因） ---------------- */
 

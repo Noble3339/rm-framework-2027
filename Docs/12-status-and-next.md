@@ -1,16 +1,20 @@
 # 12 · 当前状态与下一步（交接用）
 
 > 用途：**开新对话时先读这一份**，不用从头回忆。
-> 最近更新：**2026-12-10 21:31**
+> 最近更新：**2026-12-10 22:45**
 
 ---
 
 ## 一、一句话状态
 
-框架已经**在 C8T6 真机上跑起来**（1ms 时基 + 1Hz 心跳灯），
-仓库 **23 条提交 / 已推送 GitHub**，八道自动检查全绿。
+框架**在 C8T6 真机上跑起来了**（1ms 时基 + 1Hz 心跳灯）；
+**FreeRTOS 已经进了构建**（五个任务 + 10KB 堆，两个目标都 0 error / 0 warning），
+但**还没上电验证**。
+
+仓库 **25+ 条提交 / 已推送 GitHub**，八道自动检查全绿。
 
 **提交物只差一件：演示视频。**
+**技术上差一件：RTOS 上电跑通（今晚可以做完）。**
 
 ---
 
@@ -24,9 +28,10 @@
 | 文档完整 | `check_docs.ps1`：头文件导出的函数全在文档里 |
 | 文档无死链 | `check_links.ps1` |
 | 声明都有实现 | `check_api_impl.ps1`：防 Keil 链接时 undefined symbol |
-| Keil 工程可用 | `check_projects.ps1`：引用文件齐全、无 BOM |
+| Keil 工程可用 | `check_projects.ps1`：引用文件齐全、无 BOM（两个工程都查） |
 | 仓库自包含 | `check_clone.ps1`：clone 后四道检查仍全过 |
-| **真机跑通** | `06-test-report.md` **记录 10**：TIM4 时基 + mod_led + GPIO 全链路 |
+| **真机跑通（裸机）** | `06-test-report.md` **记录 10**：TIM4 时基 + mod_led + GPIO 全链路 |
+| **FreeRTOS 编译通过** | `06-test-report.md` **记录 11**：两目标 0 error / 0 warning，RAM 67%、Flash 46% |
 
 ---
 
@@ -40,37 +45,27 @@ cd D:\deepseek\rm-2027\rm-framework-2027\Tests\host
 powershell -ExecutionPolicy Bypass -File .\check_submission.ps1
 ```
 
-分镜见 `Docs/07-demo-script.md` 第六节（已按"现在能拍到什么"重排）。
+分镜见 `Docs/07-demo-script.md` 第六节。**FreeRTOS 跑通后可以多拍一段**：
+Watch 窗口里的 `g_heap_free` / `g_tick_skew_ms` / `g_wm_*`（比只有灯闪有说服力得多）。
 
-**现在就能拍**：架构讲解 + 八道检查 + Keil 编译 + 下载 + **心跳灯**。
+### ② RTOS 上电验证（**今晚就能做**）
 
-### ② 串口输出（如果有 USB-TTL 模块）
-
-改一个宏：
-
-```c
-/* D:\deepseek\stm32\rm-c8t6\Core\Src\main.c */
-#define BSP_BRINGUP_NO_LOG   0    /* 排障时是 1，改回 0 日志就回来 */
+```powershell
+# 打开这个工程（不是 rm-c8t6.uvprojx，别搞混）
+D:\deepseek\rm-2027\rm-framework-2027\Projects\rm-c8t6-keil\MDK-ARM\rm-c8t6-rtos.uvprojx
 ```
 
-接线：`PA9 → 模块 RX`、`PA10 → 模块 TX`、`GND`，115200。
+清单在 `Docs/11` §六，五步：编译 → 下载 → 看闪码 → Watch 三个变量 → 录屏。
 
-期望输出：
+**期望的闪码**：1 次长闪（HSE 正常）→ 进度 4 次 → 自检 5 快闪 → 1Hz 心跳。
 
-```
-[I][APP ] boot, board=F103C8
-[I][TICK] tick ready, board=F103C8
-[I][APP ] alive 1003 ms
-```
+### ③ 串口输出（如果有 USB-TTL 模块）
 
-### ③ FreeRTOS 集成（考核要求 2）
+RTOS 目标已经默认打开日志（`BSP_BRINGUP_NO_LOG=0`），接线即可：
 
-`Docs/11-freertos-integration.md` 里有完整步骤，关键点：
+`PA9 → 模块 RX`、`PA10 → 模块 TX`、`GND`，115200 8N1。
 
-- `FreeRTOSConfig.h` 已按四个任务调好（`Projects/freertos/`）
-- **必须把 HAL 时基挪到 TIM3**（`stm32f1xx_hal_timebase_tim.c` 已备好）
-- 工程 Define 加 `BSP_HAL_TIMEBASE_TIM3`
-- 删掉 `stm32f1xx_it.c` 里的 `SysTick_Handler` / `PendSV_Handler` / `SVC_Handler`
+期望输出见 `Docs/11` §五-3。
 
 ### ④ ZET6（要求 5 的另一半）
 
@@ -90,11 +85,14 @@ ZET6 仍卡在调试器：那台 **CMSIS-DAP 无线仿真器**在 ZET6 侧报
 |---|---|
 | 框架仓库 | `D:\deepseek\rm-2027\rm-framework-2027` |
 | 在线仓库 | <https://github.com/Noble3339/rm-framework-2027> |
-| 可编译工程 | `Projects\rm-c8t6-keil\MDK-ARM\rm-c8t6.uvprojx` |
+| 裸机工程 | `Projects\rm-c8t6-keil\MDK-ARM\rm-c8t6.uvprojx` |
+| **RTOS 工程** | `Projects\rm-c8t6-keil\MDK-ARM\rm-c8t6-rtos.uvprojx` |
+| FreeRTOS 内核 | `FreeRTOS/`（V10.5.1，入库，来源见其 README） |
 | 可运行工程（本地） | `D:\deepseek\stm32\rm-c8t6` |
 | 上机手册 | `Docs/10-bringup-manual.md`（含"灯不闪四步定位"） |
-| 缺陷全过程 | `Docs/06-test-report.md`（10 条记录） |
-| AI 协作记录 | `Docs/ai-sessions/`（3 份） |
+| 缺陷全过程 | `Docs/06-test-report.md`（11 条记录） |
+| FreeRTOS 集成 | `Docs/11-freertos-integration.md` |
+| AI 协作记录 | `Docs/ai-sessions/`（4 份） |
 
 ---
 
@@ -118,7 +116,16 @@ powershell -ExecutionPolicy Bypass -File .\check_clone.ps1
 
 # 提交前总检（退出码 0 = 可以交）
 powershell -ExecutionPolicy Bypass -File .\check_submission.ps1
+
+# 无头编译两个目标（不打开 Keil GUI，可复现）
+$uv = "D:\stm32\keil5\UV4\UV4.exe"
+$mk = "D:\deepseek\rm-2027\rm-framework-2027\Projects\rm-c8t6-keil\MDK-ARM"
+& $uv -b "$mk\rm-c8t6.uvprojx"      -t rm-c8t6      -j0 -o "$mk\build-bare.log"
+& $uv -b "$mk\rm-c8t6-rtos.uvprojx" -t rm-c8t6-rtos -j0 -o "$mk\build-rtos.log"
 ```
+
+> ⚠️ 无头编译时**别让 Keil GUI 开着同一个工程**：会串到那个常驻实例上，结果不可信。
+> 编译完记得看日志里的 `Program Size` 对不对（裸机 14,780 / RTOS 28,992）。
 
 ---
 
@@ -132,6 +139,8 @@ powershell -ExecutionPolicy Bypass -File .\check_submission.ps1
 | 4 | **`main()` 漏 `bsp_gpio_init()`** | 所有写引脚被保护挡掉，灯不亮且无报错 |
 | 5 | `mod_led` 用 `(void)` 吞掉错误 | **静默失败**，靠闪码才定位 |
 | 6 | HSE 失败时 `Error_Handler()` 静默死循环 | 已改两级时钟 + 闪码 |
+| 7 | 一个工程两个 Target，命令行编译串味 | 拆成两个工程文件（记录 11） |
+| 8 | 旧版 RAM 预算把 5 个任务栈算成 2.4KB | 实际 6.1KB，6KB 堆必炸 → 改 10KB |
 
 **记住**：`bsp_gpio_*` 必须先 `bsp_gpio_init()`，否则一切写引脚都是空操作。
 
@@ -142,7 +151,8 @@ powershell -ExecutionPolicy Bypass -File .\check_submission.ps1
 | 节点 | 日期 | 状态 |
 |---|---|---|
 | 仓库 + 骨架 | 12-07 | ✅ |
-| 真机跑通（C8T6） | 12-07 夜 | ✅ |
+| 真机跑通（C8T6 裸机） | 12-07 夜 | ✅ |
+| **FreeRTOS 进构建** | 12-10 夜 | ✅ 编译通过，待上电 |
 | **三总线通（检查点 A）** | 12-31 | 🟡 UART 部分通（无 TTL 模块看不出来）；I2C/CAN 待验 |
 | 双板移植（检查点 B） | 1-31 | 🟡 C8T6 已通；ZET6 待调试器 |
 | 文档 + 视频（检查点 C） | 2-14 | 🟡 文档齐；**视频缺** |

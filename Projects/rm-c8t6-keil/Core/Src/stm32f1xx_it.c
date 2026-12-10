@@ -138,6 +138,24 @@ void UsageFault_Handler(void)
   }
 }
 
+/*
+ * ================== 三个内核异常：裸机 / RTOS 二选一 ==================
+ *
+ * 下面这段用 BSP_RTOS 宏包起来，因为：
+ *   裸机时，SysTick 由 HAL 用（HAL_IncTick），SVC/PendSV 空着即可；
+ *   FreeRTOS 时，这三个向量由 port.c 提供（通过 FreeRTOSConfig.h 里的
+ *   vPortSVCHandler / xPortPendSVHandler / xPortSysTickHandler 宏重定向）。
+ *
+ * 如果两边都定义 → 链接直接报 L6200E: Symbol SysTick_Handler multiply defined。
+ * 这不是"可能"，是必然。所以必须二选一，而"二选一"要用宏做，不能靠手删 ——
+ * 手删的话，切回裸机目标就编不过了。
+ *
+ * 注意：SVC_Handler 名字看起来只是"空函数"，但 FreeRTOS 启动第一个任务
+ * 就是靠 SVC 异常切过去的；PendSV 负责任务切换；SysTick 负责节拍。
+ * 三个一个都不能留给我们自己。
+ */
+#if !defined(BSP_RTOS)
+
 /**
   * @brief This function handles System service call via SWI instruction.
   */
@@ -190,6 +208,8 @@ void SysTick_Handler(void)
 
   /* USER CODE END SysTick_IRQn 1 */
 }
+
+#endif /* !BSP_RTOS —— RTOS 目标下这三个由 FreeRTOS port.c 提供 */
 
 /******************************************************************************/
 /* STM32F1xx Peripheral Interrupt Handlers                                    */

@@ -644,6 +644,81 @@ if (!s_inited) { return BSP_ERR_STATE; }
 - **两者互补，缺一不可**
 
 ---
+## 记录 11 · FreeRTOS 集成编译通过（2026-12-10 夜）
+
+> **这条记录只到"编译 + 体积"为止，没有上电。**
+> 上电验证按 `Docs/11` §六 的清单做，结果补成记录 12。
+> 之所以先记一条：**编译期的数字（RAM 余量、两目标体积差）本身就是证据**，
+> 而且失败过一次（见"问题 1"），过程值得留。
+
+### 环境
+
+| 项 | 值 |
+|---|---|
+| 编译器 | **ARMCLANG V6.24**（Keil MDK，AC6） |
+| 内核 | FreeRTOS-Kernel **V10.5.1**（`def7d2df`，已入库到 `FreeRTOS/`） |
+| 移植层 | `portable/GCC/ARM_CM3`（AC6 官方指定用 GCC 版，不是 RVDS） |
+| 板卡 | STM32F103C8T6（20KB RAM / 64KB Flash） |
+| 构建方式 | `UV4.exe -b ... -t ... -j0 -o log`（无头，可复现） |
+
+### 结果（原始输出）
+
+```text
+# 裸机目标 rm-c8t6
+Program Size: Code=14780 RO-data=980 RW-data=16 ZI-data=2008
+"rm-c8t6\rm-c8t6.axf" - 0 Error(s), 0 Warning(s).
+
+# RTOS 目标 rm-c8t6-rtos
+Program Size: Code=28992 RO-data=1260 RW-data=20 ZI-data=13740
+"rm-c8t6-rtos\rm-c8t6-rtos.axf" - 0 Error(s), 0 Warning(s).
+```
+
+`.map` 的关键三行：
+
+```text
+ucHeap                             0x20000778   Data   10240   heap_4.o(.bss.ucHeap)
+Stack_Mem                          0x200031c0   Data    1024   startup_stm32f103xb.o(STACK)
+Total RW  Size (RW Data + ZI Data)             13760  (13.44kB)
+Total ROM Size (Code + RO Data + RW Data)      30272  (29.56kB)
+```
+
+**判读**：
+
+| 指标 | 数值 | 结论 |
+|---|---|---|
+| RAM 占用 | 13,760 / 20,480 B（67%） | 余 6.7KB，够接 MPU6050 + 更多队列 |
+| Flash 占用 | 30,272 / 65,536 B（46%） | 余 35KB |
+| FreeRTOS 增量 | +14,212 B Code / +11,732 B RAM | RAM 增量 ≈ 堆 10KB + 内核静态量 |
+| 裸机目标回归 | 14,780 / 2,024 B（**与加 RTOS 之前一字不差**） | 说明改动全部落在 `BSP_RTOS` 分支里 |
+
+### 问题记录
+
+| 项 | 内容 |
+|---|---|
+| 发现方式 | 命令行编译裸机目标时，日志里出现 `FreeRTOS/tasks.c: 'FreeRTOS.h' file not found` |
+| 现象 | **同一工程里放两个 Target**（`rm-c8t6` / `rm-c8t6-rtos`）时，`-t rm-c8t6` 会把另一个目标的源文件也编进当前目标；GUI 里点 Build 却正常。改目标名、去掉前缀关系、杀掉常驻 uVision 进程都复现 |
+| 根因 | 未查明（uVision 命令行在多 Target 工程上的行为与 GUI 不一致）。**不再深挖**：能绕开就不值得为工具链的怪癖花时间 |
+| 改法 | 拆成**两个独立工程文件**，一个文件一个目标：`rm-c8t6.uvprojx` / `rm-c8t6-rtos.uvprojx` |
+| 验证 | 两个文件分别 `-b` 构建，均 0 error / 0 warning；裸机体积与改动前完全一致 |
+
+**顺手挖出的两个真问题（不是工具链的锅）**：
+
+| # | 问题 | 影响 |
+|---|---|---|
+| 1 | `Docs/11` 旧版写的任务表（control=4 / comm=3 / log_task）与 `app_tasks.c`（comm=4 / control=3 / 无 log_task）**对不上** | 评审对照文档与代码会当场发现；已按代码为准重写 `Docs/11`，`Docs/05` 补充"为什么没有 log_task / 为什么多了 led_task" |
+| 2 | 旧版 RAM 预算写"任务栈合计 2.4KB、堆 6KB" | 实际 5 个任务栈就要 **6,144 B**，6KB 堆**必然**触发 `vApplicationMallocFailedHook`；已按真值改成 10KB 并在 §四 重算 |
+
+> 这两条比"编译通过"更有价值：**文档和代码不一致，是自动化检查抓不到的那类问题**。
+> 现在的 8 道检查只看"函数有没有实现"，不看"文档说的数字和代码里的 define 是不是一回事"。
+
+### 结论
+
+- FreeRTOS 已经**进了构建**，不是纸面方案；
+- 但"能编译"离"能跑"还有一步 —— **上电验证还没做**，本文所有运行期期望值都还没被真机确认过；
+- 下一步（记录 12）：烧录 → 看闪码 → 调试器 Watch `g_heap_free` / `g_tick_skew_ms` / `g_wm_*`。
+
+---
+
 ## 记录模板（下次照着填）
 ```
 ## 记录 NN · <测什么>（YYYY-MM-DD）

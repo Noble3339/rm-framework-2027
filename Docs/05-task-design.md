@@ -2,7 +2,8 @@
 
 > 对应考核要求 2：**任务划分清晰：给出任务优先级、周期、栈大小与通信方式（队列 / 信号量 / 事件组），并说明为什么这样划分。**
 >
-> 状态：🟢 **已在 `Applications/app_tasks.c` 落地（可编译，HAL/FreeRTOS 桩体检通过）；实测数据待 W7 回填**
+> 状态：🟢 **已在 `Applications/app_tasks.c` 落地，并在 Keil（ARMCLANG V6.24）上编译通过（0 error / 0 warning，2026-12-10）**
+> ⏳ **上电实测数据待回填**（机制已就位：`g_wm_*` 系列全局变量，见 §四-⑦）
 
 ---
 
@@ -13,10 +14,13 @@
 | `comm_task` | **4**（最高） | 事件驱动 | 512 | 队列阻塞等待 | **队列**（CAN 帧） |
 | `control_task` | 3 | **2 ms** | 256 | `vTaskDelayUntil` | 共享结构体 + 互斥量 |
 | `sensor_task` | 2 | 5 ms | 512 | `vTaskDelayUntil` | **队列**（姿态数据） |
+| `led_task` | 1 | 10 ms | 128 | `vTaskDelayUntil` | 无（只推进指示灯状态机） |
 | ~~`debug_task`~~ | ~~1~~ | ~~20 ms~~ | ~~512~~ | — | **实现时取消**（见 §二-⑥） |
-| `heartbeat_task` | 0（最低） | 100 ms | 128 | `vTaskDelayUntil` | 无 |
+| `heartbeat_task` | 0（最低） | 100 ms | 128 | `vTaskDelayUntil` | 无（栈水位 + 时基对照） |
 
 > 优先级数字**越大越高**（FreeRTOS 语义）。
+> 另有内核自带的 idle（0 优先级，`configMINIMAL_STACK_SIZE`=128 字）
+> 与 timer 任务（优先级 2，128 字，`configUSE_TIMERS=1` 才有）。
 
 ---
 
@@ -71,6 +75,38 @@ CAN 帧到达是**异步**的，且硬件接收 FIFO 只有 3 个槽。
 > 取舍写法：*"去掉 debug_task 不是因为做不到，是因为多一层队列只增加延迟、不增加可靠性。"*
 > 这一条写进文档，比多写一个任务更能说明在思考。
 
+### ⑦ 实现后新增了一个：`led_task`（10ms）
+
+草案里没有它，因为当时以为"灯在 heartbeat 里顺手翻一下就行"。实现时发现两个问题：
+
+1. `mod_led_tick()` 是**累加式状态机**：你给它多少毫秒，它就往前推进多少。
+   如果放在 100ms 的 heartbeat 里调用，1Hz 心跳会被量化成 100ms 的整数倍 → **视觉上会抖**。
+2. 如果塞进 2ms 的 `control_task`，控制周期就被 LED 逻辑污染了 ——
+   而"控制任务里绝不干别的"是这个设计的底线。
+
+**所以单独给一个 10ms 的 `led_task`，优先级 1（高于 heartbeat，低于 sensor）。**
+
+> 取舍写法：*"为了一个指示灯单开一个任务，看起来浪费；
+> 但它只吃 128 字栈、10ms 一次、几乎不占 CPU，换来的是控制任务的干净和灯不抖。"*
+>
+> 顺便得到一个好处：**它是"RTOS 真的在调度"最直观的证据**——
+> 灯能按 1Hz 稳定闪，说明任务确实在按周期被调度，而不是卡在某个死循环里。
+
+### ⑧ 栈水位怎么实测（考核要求的"实测"落在哪）
+
+```c
+/* app_tasks.c · heartbeat_task 里每秒做一次 */
+g_wm_comm   = (uint32_t)uxTaskGetStackHighWaterMark(s_h_comm);
+...
+g_heap_free = (uint32_t)xPortGetFreeHeapSize();
+g_tick_skew_ms = bsp_tick_ms() - (uint32_t)xTaskGetTickCount();
+```
+
+**为什么放进 `volatile` 全局变量而不是只打日志**：
+C8T6 蓝板没有板载 USB-TTL，串口日志很可能"发进空气"。
+放进全局变量后，**Keil 的 Watch 窗口直接能看到实时数值** ——
+不用等快递，调试器就是取证工具。判读标准见 `Docs/11` §五-2。
+
 ### ⑤ 中断与任务的边界（硬规则）
 
 ```
@@ -85,11 +121,14 @@ CAN 帧到达是**异步**的，且硬件接收 FIFO 只有 3 个槽。
 ## 三、数据流
 
 ```
-CAN 中断 ──入队──> comm_task ──解析──> 电机反馈结构体
-                                          │(互斥量保护)
-I2C 中断 ──回调──> sensor_task ──姿态──>  control_task ──> PWM
-                                          │
-                                          └──日志──> debug_task ──> 串口
+CAN 中断 ──xQueueSendFromISR──> [队列] ──> comm_task ──解析──> 电机反馈结构体
+                                                                │(互斥量保护)
+I2C 中断 ──回调──> sensor_task ──姿态──> [队列] ──> control_task ──> PWM
+                                                        │
+                                                        └──(互斥量)──> bsp_log ──DMA──> 串口
+
+heartbeat_task(100ms) ──> 刷新 g_wm_* / g_heap_free / g_tick_skew_ms（给调试器看）
+led_task(10ms)        ──> mod_led_tick(10) ──> PC13 心跳灯
 ```
 
 **关键点**：中断只负责"把数据搬进队列"，**所有业务判断都在任务上下文**。
@@ -97,12 +136,13 @@ I2C 中断 ──回调──> sensor_task ──姿态──>  control_task ─
 
 ---
 
-## 四、待办（W7）
+## 四、待办（上电之后）
 
-- [ ] 把本文档的"草案"改成"定稿"，贴上实测数据
-- [ ] 回填每个任务的 `uxTaskGetStackHighWaterMark()` 实测值
-- [ ] 回填 CPU 占用率（`vTaskGetRunTimeStats`）
-- [ ] 贴 `tasks.c` 的 `configMAX_PRIORITIES` / `configTOTAL_HEAP_SIZE` 配置截图
+- [x] 把本文档的"草案"改成"定稿"（2026-12-10，随 FreeRTOS 编译通过一起改）
+- [x] 回填 `configMAX_PRIORITIES` / `configTOTAL_HEAP_SIZE` 的真实取值（7 / 10KB，见 `Docs/11` §四）
+- [ ] 回填每个任务的 `uxTaskGetStackHighWaterMark()` **实测值**（机制已就位，等烧录）
+- [ ] 回填 CPU 占用率（`vTaskGetRunTimeStats`，需要额外定时器，暂未开）
+- [ ] 接上 USB-TTL 后，把 §五-3 的串口日志截图补进 `Docs/06`
 
 ---
 

@@ -1,4 +1,4 @@
-﻿# 驱动层"语法体检"
+# 驱动层"语法体检"
 #
 # 目的：Driver 层要 include HAL，没法在 PC 上真跑。
 #       但可以拿一个**最小 HAL 桩**做 -fsyntax-only，
@@ -17,7 +17,8 @@ $inc = @(
     "-I", (Join-Path $here "stubs"),
     "-I", (Join-Path $root "BSP\Interface"),
     "-I", (Join-Path $root "BSP\Driver\port"),
-    "-I", (Join-Path $root "BSP\Driver\stm32f1xx")
+    "-I", (Join-Path $root "BSP\Driver\stm32f1xx"),
+    "-I", (Join-Path $root "Modules")          # app_tasks.c 要 include mod_led.h
 )
 $flags = @("-std=gnu99", "-Wall", "-Wextra", "-fsyntax-only") + $inc
 

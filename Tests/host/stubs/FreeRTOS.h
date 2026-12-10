@@ -33,3 +33,6 @@ typedef void *SemaphoreHandle_t;
 #define pdMS_TO_TICKS(ms)   ((TickType_t)(ms))
 
 #endif /* FREERTOS_H_TEST_STUB */
+/* added 2026-12-10: used by app_tasks.c telemetry (real kernel provides these) */
+uint32_t xPortGetFreeHeapSize(void);
+#define taskDISABLE_INTERRUPTS() ((void)0)
