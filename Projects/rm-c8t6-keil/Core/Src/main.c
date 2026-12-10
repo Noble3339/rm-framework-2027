@@ -84,6 +84,34 @@ static void boot_beacon(uint8_t count, uint16_t on_ms, uint16_t off_ms)
 }
 
 /**
+ * @brief 故障闪码：闪 n 次 → 停 1 秒 → 无限重复
+ *
+ * 比"静默 while(1)"强得多：板子没有串口时，**灯就是唯一的报错通道**。
+ * 只要看到它在有规律地重复，就说明程序活着、卡在某个已知的初始化步骤上。
+ *
+ * @param code 闪几下（对应 main() 里各步骤的错误编号）
+ */
+/**
+ * @brief 进度闪码：把"程序走到第几步"直接闪出来
+ *
+ * 闪法：快速闪 N 次（每次 60ms，间隔 400ms），然后停 0.8 秒。
+ * N 就是步骤编号，方便人用眼睛数。
+ */
+static void progress(uint8_t step)
+{
+    boot_beacon(step, 50u, 250u);
+}
+
+static void fail_beacon(uint8_t code)
+{
+    for (;;)
+    {
+        boot_beacon(code, 120u, 200u);
+        HAL_Delay(1000u);
+    }
+}
+
+/**
  * @brief TIM4 中断入口。
  * @note  这里只转给 HAL，HAL 再回调 HAL_TIM_PeriodElapsedCallback，
  *        由 bsp_hal_callback.c 转成 bsp_tick_inc()。
@@ -119,14 +147,27 @@ int main(void)
      *    bsp_gpio_write() 内部有"未初始化就拒绝执行"的保护，
      *    漏了 init 会导致之后所有写引脚都返回 BSP_ERR_STATE，
      *    表现就是 **灯死活不闪、但没有任何报错**。
+     *
+     * 下面每一步失败都用 fail_beacon(编号) 报出来，而不是静默卡死：
+     *   1 闪 = GPIO 层初始化失败
+     *   2 闪 = 串口初始化失败
+     *   3 闪 = 日志绑定失败
+     *   4 闪 = 时基（TIM4）启动失败
      */
+    progress(1u);   /* 到达第 1 步：GPIO 初始化 */
     if (bsp_gpio_init() != BSP_OK) {
-        boot_beacon(5u, 100u, 150u);   /* 五快闪 = GPIO 层初始化失败 */
+        fail_beacon(1u);
     }
 
     uart_cfg.baudrate = 115200u;
-    (void)bsp_uart_init((uint8_t)BSP_UART_1, &uart_cfg);   /* 先有串口 */
-    (void)bsp_log_bind_uart();                             /* 再把日志接到串口 */
+    progress(2u);   /* 到达第 2 步：串口初始化 */
+    if (bsp_uart_init((uint8_t)BSP_UART_1, &uart_cfg) != BSP_OK) {
+        fail_beacon(2u);
+    }
+    progress(3u);   /* 到达第 3 步：日志绑定 */
+    if (bsp_log_bind_uart() != BSP_OK) {
+        fail_beacon(3u);
+    }
 
     log_info("boot, board=%s", "F103C8");
     if (s_clk_fallback) {
@@ -136,7 +177,10 @@ int main(void)
         log_info("clock: HSE %lu Hz", (unsigned long)HAL_RCC_GetHCLKFreq());
     }
 
-    (void)bsp_tick_init();                                 /* 启动 TIM4，开始走时 */
+    progress(4u);   /* 到达第 4 步：时基启动 */
+    if (bsp_tick_init() != BSP_OK) {                       /* 启动 TIM4，开始走时 */
+        fail_beacon(4u);
+    }
 
     /* ---- 第二级自检：等 1 秒，看 1ms 时基到底走没走 ----
      *   3 快闪 = TIM4 中断正常（tick 已涨到 ~1000）
@@ -148,9 +192,9 @@ int main(void)
         log_info("tick after 1s = %lu", (unsigned long)t1);
 
         if (t1 >= 500u) {
-            boot_beacon(3u, 100u, 150u);
+            boot_beacon(5u, 180u, 250u);   /* 5 = 时基正常（长闪） */
         } else {
-            boot_beacon(4u, 100u, 150u);
+            boot_beacon(6u, 180u, 250u);   /* 6 = 时基没走（长闪） */
 
             /*
              * TIM4 没跑起来时，至少别让板子"看起来死了"：
@@ -341,8 +385,21 @@ static void MX_GPIO_Init(void)
 
 void Error_Handler(void)
 {
+    /*
+     * 不再静默 while(1)：用 9 次闪码报"某个 HAL 初始化直接失败了"。
+     * （板子没有串口时，灯是唯一的报错通道。）
+     */
     __disable_irq();
-    while (1)
+    for (;;)
     {
+        uint8_t i;
+        for (i = 0u; i < 9u; i++)
+        {
+            HAL_GPIO_WritePin(GPIOC, GPIO_PIN_13, GPIO_PIN_RESET);
+            HAL_Delay(80u);
+            HAL_GPIO_WritePin(GPIOC, GPIO_PIN_13, GPIO_PIN_SET);
+            HAL_Delay(120u);
+        }
+        HAL_Delay(1200u);
     }
 }
