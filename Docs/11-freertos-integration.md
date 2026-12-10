@@ -150,8 +150,8 @@ void SysTick_Handler(void){ HAL_IncTick(); }
 ```
 ucHeap                             0x20000778   Data   10240   heap_4.o(.bss.ucHeap)
 Stack_Mem                          0x200031c0   Data    1024   startup_stm32f103xb.o(STACK)
-Total RW  Size (RW Data + ZI Data)             13760  (13.44kB)     ← RAM 用了 67%
-Total ROM Size (Code + RO Data + RW Data)      30272  (29.56kB)     ← Flash 用了 46%
+Total RW  Size (RW Data + ZI Data)             13880  (13.55kB)     ← RAM 用了 68%
+Total ROM Size (Code + RO Data + RW Data)      30340  (29.63kB)     ← Flash 用了 46%
 ```
 
 > 余量：RAM 6.7KB / Flash 35KB。所以"后面接电机、IMU 会不会不够"这个问题，现在有数了。
@@ -176,10 +176,10 @@ UV4.exe -b rm-c8t6-rtos.uvprojx -t rm-c8t6-rtos -j0 -o build-rtos.log
 
 | 目标 | Code | RO-data | RW-data | ZI-data | RAM 合计 | 结果 |
 |---|---|---|---|---|---|---|
-| `rm-c8t6`（裸机） | 14,780 | 980 | 16 | 2,008 | 2,024 B | 0 error / 0 warning |
-| `rm-c8t6-rtos` | 28,992 | 1,260 | 20 | 13,740 | 13,760 B | 0 error / 0 warning |
+| `rm-c8t6`（裸机） | 14,800 | 980 | 16 | 2,128 | 2,144 B | 0 error / 0 warning |
+| `rm-c8t6-rtos` | 29,060 | 1,260 | 20 | 13,860 | 13,880 B | 0 error / 0 warning |
 
-> 裸机版数字**必须和加 RTOS 之前一致**（14,780 / 2,024）。
+> 裸机版数字与加 RTOS 之前基本一致（14,780 → 14,800 / 2,024 → 2,144，+20 B 代码 +120 B RAM 来自新增的 I2C/CAN 句柄占位），说明改动没有意外漏进裸机分支。
 > 不一致说明改动漏进了裸机分支 —— 这是回归检查，不是形式主义。
 
 ### 2. 运行期 —— 调试器 Watch 窗口（**没有串口也能取证**）
@@ -228,7 +228,7 @@ UV4.exe -b rm-c8t6-rtos.uvprojx -t rm-c8t6-rtos -j0 -o build-rtos.log
 
 ## 六、上电验证清单（阿辰照这个做，5 分钟）
 
-- [ ] 1. Keil 打开 `Projects\rm-c8t6-keil\MDK-ARM\rm-c8t6-rtos.uvprojx`，目标选 `rm-c8t6-rtos`，F7 编译 → 应 0 error
+- [ ] 1. Keil 打开 `Projects\rm-c8t6-keil\MDK-ARM\rm-c8t6-rtos.uvprojx`，目标选 `rm-c8t6-rtos`，**Rebuild（重建全部，不是 Build）** → 应 0 error
 - [ ] 2. 下载（F8）。**期望看到**：上电先慢闪 1 次（HSE 正常）→ 进度闪 4 次 → 自检 5 快闪 → **PC13 以 1Hz 心跳**
 - [ ] 3. 进调试（Ctrl+F5），把 `g_heap_free`、`g_tick_skew_ms`、`g_wm_ctrl` 加进 Watch，全速跑
 - [ ] 4. 观察 30 秒：`g_heap_free` **不变**（不是慢慢漏）、`g_tick_skew_ms` **不持续变大**、`g_wm_ctrl` **> 32**
@@ -250,6 +250,34 @@ UV4.exe -b rm-c8t6-rtos.uvprojx -t rm-c8t6-rtos -j0 -o build-rtos.log
 | 一个任务都不跑 | 没调 `vTaskStartScheduler()` | `app_tasks_start()` 末尾有；检查是否提前 return |
 | `free() failed` 之类奇怪断言 | 用了 `heap_1` | 换 `heap_4.c`（本工程已用） |
 | 编译报 `'FreeRTOS.h' file not found` | include 路径没加 / 选错目标 | 确认打开的是 `rm-c8t6-rtos.uvprojx` 而不是裸机工程 |
+
+### 一个只有上电才暴露的坑（2026-12-10 实测）
+
+**现象**：一进调试就停在 `stm32f1xx_hal.c:306`（`HAL_GetTick()` 里的 `return uwTick;`），
+每次都停在同一行，`HAL_Delay()` 永远不返回，`g_*` 那几个变量一直是 0。
+
+**根因**：工程当时引用的是 `Projects/rm-c8t6-keil/Framework/` 这份**镜像副本**，
+而那份 `bsp_hal_callback.c` 是旧版 —— **没有 `BSP_HAL_TIMEBASE_TIM3` 分支**。
+TIM3 的中断进来了，回调里却没做任何事 → `HAL_IncTick()` 没人调用 →
+`uwTick` 永远是 0 → 所有 `HAL_Delay()` 死等。
+
+**为什么编译期抓不到**：镜像能编译、能链接、体积正常，**0 error / 0 warning**。
+只有真正跑起来才会发现"时间不走"。
+
+**修法**：删掉镜像副本，工程直接引用 `BSP/` 与 `Modules/`（见 `Docs/02`）。
+**验证**：反汇编 `bsp_hal_callback.o`，确认回调里**同时**有两条分支：
+
+```text
+0x0000000e: BEQ.W  bsp_tick_inc      ← TIM4 → 框架时基
+0x00000022: B.W    HAL_IncTick       ← TIM3 → HAL 时基（这就是镜像里丢掉的那条）
+```
+
+> 这是"自动化检查的边界"的活教材：**8 道检查全绿，仍然挡不住"编的是旧代码"**。
+> 检查脚本查的是"文件在不在、函数有没有实现"，查不出"这份文件是不是过期副本"。
+
+> ⚠️ **改过工程文件的源文件路径之后，必须 Rebuild（重建全部），不能只 Build。**
+> 因为对象的文件名（`bsp_hal_callback.o`）没变，Keil 会以为"已是最新"而跳过重编，
+> 结果还是把旧对象链进去 —— 现象和没改一模一样。
 
 ---
 

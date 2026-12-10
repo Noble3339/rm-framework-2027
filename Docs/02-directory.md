@@ -46,8 +46,7 @@ rm-framework-2027/
 │   │   ├── MDK-ARM/
 │   │   │   ├── rm-c8t6.uvprojx       裸机目标（最短启动路径）
 │   │   │   └── rm-c8t6-rtos.uvprojx  RTOS 目标（五个任务）
-│   │   ├── Core/                main.c / it.c / msp.c
-│   │   └── Framework/           与 BSP、Modules 同名的镜像（Keil 相对路径用）
+│   │   └── Core/                main.c / it.c / msp.c
 │   └── freertos/                FreeRTOSConfig.h + TIM3 时基实现
 │
 ├── Tests/host/                  PC 端验证（8 套单测 + 8 道检查脚本）
@@ -104,31 +103,28 @@ rm-framework-2027/
 
 | 工程文件 | 目标 | 布局 |
 |---|---|---|
-| `rm-c8t6.uvprojx` | `rm-c8t6` | 裸机：Core / Drivers / Framework |
+| `rm-c8t6.uvprojx` | `rm-c8t6` | 裸机：Core / Drivers / BSP+Modules |
 | `rm-c8t6-rtos.uvprojx` | `rm-c8t6-rtos` | 上面那些 + Application/RTOS、FreeRTOS/Kernel、FreeRTOS/Port |
 
-Group 与目录的对应：
+Group 与目录的对应（**都是直接引用真实目录，没有镜像副本**）：
 
 ```
 ├── Application/MDK-ARM   ← startup_stm32f103xb.s
 ├── Application/User/Core ← Core/Src/*.c（main.c / it.c / msp.c）
 ├── Application/RTOS      ← Applications/app_tasks.c + Projects/freertos/*.c（仅 RTOS 目标）
 ├── Drivers/...           ← HAL
-├── Framework             ← Projects/rm-c8t6-keil/Framework/**.c
+├── Framework             ← BSP/Interface + BSP/Driver/** + Modules（用 ../../../ 相对路径引用）
 ├── FreeRTOS/Kernel       ← FreeRTOS/tasks.c 等（仅 RTOS 目标）
 └── FreeRTOS/Port         ← FreeRTOS/portable/...（仅 RTOS 目标）
 ```
 
-> ⚠️ `Projects/rm-c8t6-keil/Framework/` 是 `BSP/` 与 `Modules/` 的**镜像副本**（Keil 用相对路径引用它）。
-> 改了 `BSP/` 里的文件，**必须同步这份镜像**，否则 Keil 编译的还是旧代码：
+> ⚠️ **这里曾经有一份镜像副本，2026-12-10 已经删掉。**
+> 原来 `Projects/rm-c8t6-keil/Framework/` 是 `BSP/` 与 `Modules/` 的拷贝，靠人工同步。
+> 它在一个晚上就腐化了：`bsp_hal_callback.c` 是旧版，里面**没有 TIM3 时基分支**，
+> 于是 `HAL_IncTick()` 永远没人调 → `HAL_Delay()` 死等 → 上电后停在 `hal.c:306`。
+> 更阴的是：编译照样 0 error、体积照样正常，**只有上电才暴露**。
 >
-> ```powershell
-> cd D:\deepseek\rm-2027\rm-framework-2027
-> robocopy BSP\Interface Projects\rm-c8t6-keil\Framework\Interface /MIR
-> robocopy BSP\Driver    Projects\rm-c8t6-keil\Framework\Driver    /MIR
-> robocopy Modules       Projects\rm-c8t6-keil\Framework\Modules   /MIR
-> ```
->
-> 这是已知的重复，属于"Keil 相对路径 + 镜像副本"的妥协；能接受它，是因为镜像只需要读、不需要维护逻辑。
+> 现在的做法：工程文件直接写 `../../../BSP/...`、`../../../Modules/...`。
+> 一份源码，一处修改，**没有"同步"这件事要做**，也就没有忘掉同步的可能。
 
 > ⚠️ `.gitignore` 已经忽略 `Objects/`、`Listings/`、`*.axf`、`*.hex`。**别把这些提交进去**，评审看到一堆编译产物会直接扣印象分。

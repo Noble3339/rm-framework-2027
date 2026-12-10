@@ -665,11 +665,11 @@ if (!s_inited) { return BSP_ERR_STATE; }
 
 ```text
 # 裸机目标 rm-c8t6
-Program Size: Code=14780 RO-data=980 RW-data=16 ZI-data=2008
+Program Size: Code=14800 RO-data=980 RW-data=16 ZI-data=2128
 "rm-c8t6\rm-c8t6.axf" - 0 Error(s), 0 Warning(s).
 
 # RTOS 目标 rm-c8t6-rtos
-Program Size: Code=28992 RO-data=1260 RW-data=20 ZI-data=13740
+Program Size: Code=29060 RO-data=1260 RW-data=20 ZI-data=13860
 "rm-c8t6-rtos\rm-c8t6-rtos.axf" - 0 Error(s), 0 Warning(s).
 ```
 
@@ -678,18 +678,18 @@ Program Size: Code=28992 RO-data=1260 RW-data=20 ZI-data=13740
 ```text
 ucHeap                             0x20000778   Data   10240   heap_4.o(.bss.ucHeap)
 Stack_Mem                          0x200031c0   Data    1024   startup_stm32f103xb.o(STACK)
-Total RW  Size (RW Data + ZI Data)             13760  (13.44kB)
-Total ROM Size (Code + RO Data + RW Data)      30272  (29.56kB)
+Total RW  Size (RW Data + ZI Data)             13880  (13.55kB)
+Total ROM Size (Code + RO Data + RW Data)      30340  (29.63kB)
 ```
 
 **判读**：
 
 | 指标 | 数值 | 结论 |
 |---|---|---|
-| RAM 占用 | 13,760 / 20,480 B（67%） | 余 6.7KB，够接 MPU6050 + 更多队列 |
-| Flash 占用 | 30,272 / 65,536 B（46%） | 余 35KB |
-| FreeRTOS 增量 | +14,212 B Code / +11,732 B RAM | RAM 增量 ≈ 堆 10KB + 内核静态量 |
-| 裸机目标回归 | 14,780 / 2,024 B（**与加 RTOS 之前一字不差**） | 说明改动全部落在 `BSP_RTOS` 分支里 |
+| RAM 占用 | 13,880 / 20,480 B（68%） | 余 6.6KB，够接 MPU6050 + 更多队列 |
+| Flash 占用 | 30,340 / 65,536 B（46%） | 余 35KB |
+| FreeRTOS 增量 | +14,260 B Code / +11,736 B RAM | RAM 增量 ≈ 堆 10KB + 内核静态量 |
+| 裸机目标回归 | 14,800 / 2,144 B（加 RTOS 之前是 14,780 / 2,024） | +20B 代码 +120B RAM 来自 I2C/CAN 句柄占位，没有意外漏进裸机分支 |
 
 ### 问题记录
 
@@ -699,7 +699,20 @@ Total ROM Size (Code + RO Data + RW Data)      30272  (29.56kB)
 | 现象 | **同一工程里放两个 Target**（`rm-c8t6` / `rm-c8t6-rtos`）时，`-t rm-c8t6` 会把另一个目标的源文件也编进当前目标；GUI 里点 Build 却正常。改目标名、去掉前缀关系、杀掉常驻 uVision 进程都复现 |
 | 根因 | 未查明（uVision 命令行在多 Target 工程上的行为与 GUI 不一致）。**不再深挖**：能绕开就不值得为工具链的怪癖花时间 |
 | 改法 | 拆成**两个独立工程文件**，一个文件一个目标：`rm-c8t6.uvprojx` / `rm-c8t6-rtos.uvprojx` |
-| 验证 | 两个文件分别 `-b` 构建，均 0 error / 0 warning；裸机体积与改动前完全一致 |
+| 验证 | 两个文件分别 `-b` 构建，均 0 error / 0 warning |
+
+**真正的坑（上电才暴露，2026-12-10 夜补记）**：
+
+| 项 | 内容 |
+|---|---|
+| 现象 | 上电进调试，**每次都停在 `stm32f1xx_hal.c:306`**（`HAL_GetTick()` 的 `return uwTick;`），`HAL_Delay()` 永远不返回，`g_heap_free` 等变量恒为 0 |
+| 根因 | 工程引用的是 `Projects/rm-c8t6-keil/Framework/` 这份**镜像副本**，其中 `bsp_hal_callback.c` 是旧版、**没有 `BSP_HAL_TIMEBASE_TIM3` 分支** → TIM3 中断进来后什么都不做 → `HAL_IncTick()` 没人调 → `uwTick` 恒为 0 |
+| 为什么检查没抓到 | 镜像能编译、能链接、体积正常，**8 道检查全绿**。检查脚本验的是"文件在、函数有实现"，验不出"这份文件是过期副本" |
+| 改法 | 删掉镜像，两个工程直接引用 `BSP/` 与 `Modules/`（`../Framework/...` → `../../../BSP/...`）；顺带补 `hi2c1` / `hcan1` 句柄（型号适配表一直在引用它们，以前靠镜像里的旧表侥幸没报错） |
+| 验证 | `Rebuild` 两目标 0 error；反汇编 `bsp_hal_callback.o` 确认回调里**同时**有 `bsp_tick_inc`（TIM4）与 `HAL_IncTick`（TIM3）两条分支 |
+
+> 教训：**副本 = 未来某天的旧代码。** 当初加镜像的理由是"Keil 相对路径不好写"，
+> 实际上 `../../../BSP/...` 一样能写 —— 这个理由从来没成立过。
 
 **顺手挖出的两个真问题（不是工具链的锅）**：
 

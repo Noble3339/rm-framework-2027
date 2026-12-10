@@ -58,6 +58,22 @@ TIM_HandleTypeDef htim4;    /* 1ms 时基（C8T6 的 port 表指向它） */
 UART_HandleTypeDef huart1;  /* 调试串口 PA9/PA10 */
 
 /*
+ * I2C1 / CAN1 句柄：**现在只定义 + 填 Instance，不做完整初始化**。
+ *
+ * 为什么必须定义：型号适配表 `BSP/Driver/port/bsp_port_f103c8.c` 里
+ *   `.i2c1_hi2c = &hi2c1` / `.can1_hcan = &hcan1`
+ * 不定义这两行，链接直接报 L6218E: Undefined symbol（2026-12-10 实测踩过）。
+ *
+ * 为什么不顺手初始化：完整初始化要配 GPIO（PB6/PB7、CAN 引脚）、外设时钟、
+ * 位时序与滤波器 —— 属于"要接实物"的活，本板目前既没有 I2C 器件也没有 CAN 收发器。
+ * **先填 Instance 而不是留着空指针**：这样"没 init 就调用"会变成 HAL 超时 →
+ * 返回 BSP_ERR_IO，而不是解引用空指针直接 HardFault。
+ * 真正的初始化放在 W5（接 MPU6050 / 电机时），届时补 HAL_I2C_MspInit / HAL_CAN_MspInit。
+ */
+I2C_HandleTypeDef hi2c1;
+CAN_HandleTypeDef hcan1;
+
+/*
  * 这个句柄本工程**不再使用**（时基从 TIM2 改成了 TIM4）。
  * 但 stm32f1xx_it.c 里保留着 CubeMX 生成的 TIM2_IRQHandler，
  * 它引用了 htim2 —— 不定义就会在链接阶段报 undefined symbol。
@@ -155,6 +171,14 @@ int main(void)
     MX_GPIO_Init();
     MX_USART1_UART_Init();
     MX_TIM4_Init();
+
+    /*
+     * 句柄占位：只填 Instance，不做完整初始化（原因见文件开头 hi2c1 / hcan1 的注释）。
+     * 现在填的好处：万一有代码在 bsp_i2c_init / bsp_can_init 之前就调用了驱动，
+     * 结果是 HAL 超时 → 返回错误码；而不是解引用空指针 → HardFault。
+     */
+    hi2c1.Instance = I2C1;
+    hcan1.Instance = CAN1;
 
     /* ---- 启动自检：先把"我活到这一步了"用灯说出来 ---- */
     if (s_clk_fallback) {

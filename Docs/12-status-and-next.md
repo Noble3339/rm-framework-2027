@@ -31,7 +31,7 @@
 | Keil 工程可用 | `check_projects.ps1`：引用文件齐全、无 BOM（两个工程都查） |
 | 仓库自包含 | `check_clone.ps1`：clone 后四道检查仍全过 |
 | **真机跑通（裸机）** | `06-test-report.md` **记录 10**：TIM4 时基 + mod_led + GPIO 全链路 |
-| **FreeRTOS 编译通过** | `06-test-report.md` **记录 11**：两目标 0 error / 0 warning，RAM 67%、Flash 46% |
+| **FreeRTOS 编译通过** | `06-test-report.md` **记录 11**：两目标 0 error / 0 warning，RAM 68%、Flash 46%（裸机 14,800/2,144 B，RTOS 29,060/13,880 B） |
 
 ---
 
@@ -48,7 +48,7 @@ powershell -ExecutionPolicy Bypass -File .\check_submission.ps1
 分镜见 `Docs/07-demo-script.md` 第六节。**FreeRTOS 跑通后可以多拍一段**：
 Watch 窗口里的 `g_heap_free` / `g_tick_skew_ms` / `g_wm_*`（比只有灯闪有说服力得多）。
 
-### ② RTOS 上电验证（**今晚就能做**）
+### ② RTOS 上电验证（**现在就能做**）
 
 ```powershell
 # 打开这个工程（不是 rm-c8t6.uvprojx，别搞混）
@@ -140,9 +140,12 @@ $mk = "D:\deepseek\rm-2027\rm-framework-2027\Projects\rm-c8t6-keil\MDK-ARM"
 | 5 | `mod_led` 用 `(void)` 吞掉错误 | **静默失败**，靠闪码才定位 |
 | 6 | HSE 失败时 `Error_Handler()` 静默死循环 | 已改两级时钟 + 闪码 |
 | 7 | 一个工程两个 Target，命令行编译串味 | 拆成两个工程文件（记录 11） |
-| 8 | 旧版 RAM 预算把 5 个任务栈算成 2.4KB | 实际 6.1KB，6KB 堆必炸 → 改 10KB |
+| 8 | **`Projects/.../Framework/` 镜像副本腐化** | Keil 编的是旧 `bsp_hal_callback.c`（没有 TIM3 分支）→ `HAL_Delay` 死等 → 停在 `hal.c:306`。已删镜像，工程直接引用 `BSP/` |
+| 9 | 旧版 RAM 预算把 5 个任务栈算成 2.4KB | 实际 6.1KB，6KB 堆必炸 → 改 10KB |
 
 **记住**：`bsp_gpio_*` 必须先 `bsp_gpio_init()`，否则一切写引脚都是空操作。
+
+**再记一条**：改了工程引用的源文件路径后，**必须 Rebuild 而不是 Build** —— 对象文件名没变，Keil 会跳过重编，把旧 .o 链进去。
 
 ---
 

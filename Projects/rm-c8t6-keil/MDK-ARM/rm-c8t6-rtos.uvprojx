@@ -137,7 +137,7 @@
             <DriverSelection>4101</DriverSelection>
           </Flash1>
           <bUseTDR>1</bUseTDR>
-          <Flash2>BIN\UL2V8M.DLL</Flash2>
+          <Flash2>BIN\UL2CM3.DLL</Flash2>
           <Flash3></Flash3>
           <Flash4></Flash4>
           <pFcarmOut></pFcarmOut>
@@ -340,7 +340,7 @@
               <MiscControls></MiscControls>
               <Define>USE_HAL_DRIVER,STM32F103xB,BSP_RTOS,BSP_HAL_TIMEBASE_TIM3,BSP_BRINGUP_NO_LOG=0</Define>
               <Undefine></Undefine>
-              <IncludePath>../Core/Inc;../Drivers/STM32F1xx_HAL_Driver/Inc/Legacy;../Drivers/STM32F1xx_HAL_Driver/Inc;../Drivers/CMSIS/Device/ST/STM32F1xx/Include;../Drivers/CMSIS/Include;../Framework/Interface;../Framework/Driver;../Framework/Port;../Framework/Modules;../../../FreeRTOS/include;../../../FreeRTOS/portable/GCC/ARM_CM3;../../freertos;../../../Applications</IncludePath>
+              <IncludePath>../Core/Inc;../Drivers/STM32F1xx_HAL_Driver/Inc/Legacy;../Drivers/STM32F1xx_HAL_Driver/Inc;../Drivers/CMSIS/Device/ST/STM32F1xx/Include;../Drivers/CMSIS/Include;../../../BSP/Interface;../../../BSP/Driver/stm32f1xx;../../../BSP/Driver/port;../../../Modules;../../../FreeRTOS/include;../../../FreeRTOS/portable/GCC/ARM_CM3;../../freertos;../../../Applications</IncludePath>
             </VariousControls>
           </Cads>
           <Aads>
@@ -665,77 +665,74 @@
             <File>
               <FileName>bsp_err.c</FileName>
               <FileType>1</FileType>
-              <FilePath>../Framework/Interface/bsp_err.c</FilePath>
+              <FilePath>../../../BSP/Interface/bsp_err.c</FilePath>
             </File>
             <File>
               <FileName>bsp_log.c</FileName>
               <FileType>1</FileType>
-              <FilePath>../Framework/Interface/bsp_log.c</FilePath>
+              <FilePath>../../../BSP/Interface/bsp_log.c</FilePath>
             </File>
             <File>
               <FileName>bsp_tick.c</FileName>
               <FileType>1</FileType>
-              <FilePath>../Framework/Interface/bsp_tick.c</FilePath>
+              <FilePath>../../../BSP/Interface/bsp_tick.c</FilePath>
             </File>
             <File>
               <FileName>bsp_ringbuf.c</FileName>
               <FileType>1</FileType>
-              <FilePath>../Framework/Interface/bsp_ringbuf.c</FilePath>
+              <FilePath>../../../BSP/Interface/bsp_ringbuf.c</FilePath>
             </File>
             <File>
               <FileName>bsp_can_timing.c</FileName>
               <FileType>1</FileType>
-              <FilePath>../Framework/Interface/bsp_can_timing.c</FilePath>
+              <FilePath>../../../BSP/Interface/bsp_can_timing.c</FilePath>
             </File>
             <File>
               <FileName>bsp_tick_f1.c</FileName>
               <FileType>1</FileType>
-              <FilePath>../Framework/Driver/bsp_tick_f1.c</FilePath>
+              <FilePath>../../../BSP/Driver/stm32f1xx/bsp_tick_f1.c</FilePath>
             </File>
             <File>
               <FileName>bsp_uart_f1.c</FileName>
               <FileType>1</FileType>
-              <FilePath>../Framework/Driver/bsp_uart_f1.c</FilePath>
+              <FilePath>../../../BSP/Driver/stm32f1xx/bsp_uart_f1.c</FilePath>
             </File>
             <File>
               <FileName>bsp_log_uart.c</FileName>
               <FileType>1</FileType>
-              <FilePath>../Framework/Driver/bsp_log_uart.c</FilePath>
+              <FilePath>../../../BSP/Driver/stm32f1xx/bsp_log_uart.c</FilePath>
             </File>
             <File>
               <FileName>bsp_gpio_f1.c</FileName>
               <FileType>1</FileType>
-              <FilePath>../Framework/Driver/bsp_gpio_f1.c</FilePath>
+              <FilePath>../../../BSP/Driver/stm32f1xx/bsp_gpio_f1.c</FilePath>
             </File>
             <File>
               <FileName>bsp_hal_callback.c</FileName>
               <FileType>1</FileType>
-              <FilePath>../Framework/Driver/bsp_hal_callback.c</FilePath>
+              <FilePath>../../../BSP/Driver/stm32f1xx/bsp_hal_callback.c</FilePath>
             </File>
             <File>
               <FileName>bsp_i2c_f1.c</FileName>
               <FileType>1</FileType>
-              <FilePath>../Framework/Driver/bsp_i2c_f1.c</FilePath>
+              <FilePath>../../../BSP/Driver/stm32f1xx/bsp_i2c_f1.c</FilePath>
             </File>
             <File>
               <FileName>bsp_can_f1.c</FileName>
               <FileType>1</FileType>
-              <FilePath>../Framework/Driver/bsp_can_f1.c</FilePath>
+              <FilePath>../../../BSP/Driver/stm32f1xx/bsp_can_f1.c</FilePath>
             </File>
             <File>
               <FileName>bsp_port_f103c8.c</FileName>
               <FileType>1</FileType>
-              <FilePath>../Framework/Port/bsp_port_f103c8.c</FilePath>
+              <FilePath>../../../BSP/Driver/port/bsp_port_f103c8.c</FilePath>
             </File>
             <File>
               <FileName>mod_led.c</FileName>
               <FileType>1</FileType>
-              <FilePath>../Framework/Modules/mod_led.c</FilePath>
+              <FilePath>../../../Modules/mod_led.c</FilePath>
             </File>
           </Files>
-        </Group>
-        <Group>
-          <GroupName>::CMSIS</GroupName>
         </Group>
         <Group>
           <GroupName>Application/RTOS</GroupName>
