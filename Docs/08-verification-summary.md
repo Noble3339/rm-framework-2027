@@ -12,7 +12,7 @@
 | 提交数 | **3** | 过程记录，持续增长中 |
 | 跟踪文件 | **84** | 仓库里实际有的文件 |
 | 库代码 | **2418 行 / 40 文件** | 四层架构 |
-| 单元测试 | **604 行 / 7 个 .c** | 纯逻辑，PC 上跑 |
+| 单元测试 | **700 行 / 8 个 .c** | 纯逻辑，PC 上跑 |
 | 检查脚本 | **372 行 / 6 个 .ps1** | 六道自动检查 |
 | 测试桩 | **246 行 / 5 个 .h** | HAL / FreeRTOS 桩 |
 | 工具脚本 | **218 行 / 2 个** | 身份修复、远端推送 |
@@ -25,7 +25,7 @@
 
 | # | 检查 | 命令 | 结果 | 能证明什么 |
 |---|---|---|---|---|
-| 1 | 单元测试（7 套件） | `build.ps1` | ✅ 0 | 错误码 / 日志 / 时基 / 环形缓冲 / CAN 时序 / 电机协议 / 指示灯 |
+| 1 | 单元测试（8 套件） | `build.ps1` | ✅ 0 | 错误码 / 日志 / 时基 / 环形缓冲 / CAN 时序 / 电机协议 / 指示灯 / GPIO 抽象 |
 | 2 | 语法体检（14 文件） | `check_drivers.ps1` | ✅ 0 | 驱动与任务层编译级正确（HAL + FreeRTOS 桩） |
 | 3 | 分层红线（14 文件） | `check_layering.ps1` | ✅ 0 | Interface 层零硬件依赖 |
 | 4 | 文档完整性（全部导出函数） | `check_docs.ps1` | ✅ 0 | 头文件导出的函数都在文档里（数量由脚本现算，不写死） |
@@ -83,7 +83,7 @@
 
 ```powershell
 cd Tests\host
-powershell -ExecutionPolicy Bypass -File .\build.ps1            # 7 套件
+powershell -ExecutionPolicy Bypass -File .\build.ps1            # 8 套件
 powershell -ExecutionPolicy Bypass -File .\check_drivers.ps1    # 语法
 powershell -ExecutionPolicy Bypass -File .\check_layering.ps1   # 分层
 powershell -ExecutionPolicy Bypass -File .\check_docs.ps1       # 文档

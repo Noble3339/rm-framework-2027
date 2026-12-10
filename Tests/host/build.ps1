@@ -1,4 +1,4 @@
-﻿# 在 PC 上编译并运行 Interface 层的单元测试
+# 在 PC 上编译并运行 Interface 层的单元测试
 # 用法：powershell -ExecutionPolicy Bypass -File .\build.ps1
 #
 # 为什么要在 PC 上测：
@@ -24,6 +24,8 @@ $targets = @(
     @{ name = "test_bsp_can_timing"; def = @();            srcs = @("test_bsp_can_timing.c", (Join-Path $src "bsp_can_timing.c")) }
     @{ name = "test_mod_motor_proto"; def = @("-I", (Join-Path $here "..\..\Modules")); srcs = @("test_mod_motor_proto.c", (Join-Path $here "..\..\Modules\mod_motor_proto.c")) }
     @{ name = "test_mod_led"; def = @("-I", (Join-Path $here "..\..\Modules")); srcs = @("test_mod_led.c", (Join-Path $here "..\..\Modules\mod_led.c")) }
+    @{ name = "test_bsp_gpio"; def = @("-I", (Join-Path $here "stubs"), "-I", (Join-Path $here "..\..\BSP\Driver\port"));
+       srcs = @("test_bsp_gpio.c", (Join-Path $here "..\..\BSP\Driver\stm32f1xx\bsp_gpio_f1.c"), (Join-Path $src "bsp_log.c")) }
 )
 
 $failed = 0

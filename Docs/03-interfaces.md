@@ -259,6 +259,10 @@ bsp_err_e bsp_uart_register_rx_cb(uint8_t port, bsp_uart_rx_cb_t cb);
 | `bsp_gpio_toggle(pin)` | 翻转 |
 
 逻辑引脚：`BSP_PIN_LED0 / LED1 / KEY0 / KEY1`。
+
+> 单元测试：`test_bsp_gpio`（16 项断言，用假 HAL 验证 active_low 反相、
+> 越界引脚与未映射引脚的错误返回、read 的有效性语义）。
+> **这层最容易出的错就是"低电平点亮"被写反，而写反了灯会常亮或常灭，真机上极难判断。**
 **业务代码永远不出现 `GPIOB` / `GPIO_PIN_5`** —— 这是移植只改 port 表的前提。
 
 ### 9.10 统计
