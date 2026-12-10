@@ -485,6 +485,91 @@ Total ROM Size (Code + RO Data + RW Data) 16056  ( 15.68kB)
 
 ---
 
+## 记录 09 · 真机"灯不闪"的真凶：漏了一行 `bsp_gpio_init()`（2026-12-07 深夜）
+
+### 现象
+
+- 下载成功，`.map` 里能查到框架符号，固件 15.68KB
+- 上电/复位后 **LED 闪一下就没了**，按复位还是一样
+- **换了一块板子，现象完全相同** → 说明不是硬件
+
+### 排查路径（值得记下来）
+
+| 步骤 | 推论 | 结果 |
+|---|---|---|
+| 1. 加"启动自检闪灯"（不依赖中断/框架） | 能分清"没进 main / 时钟坏 / 卡在 HAL_Delay" | 看到**闪一下** → 已进 main，时钟 OK |
+| 2. 加"时基自检"（等 1 秒读 `bsp_tick_ms()`） | 分清 TIM4 中断有没有跑 | （本次直接由第 3 步定位） |
+| 3. **逐行读 `bsp_gpio_f1.c`** | 写引脚为什么没效果？ | **`if (!s_inited) return BSP_ERR_STATE;`** |
+
+### 根因
+
+```c
+/* main() 里写了： */
+mod_led_init();
+/* 但从来没调用： */
+bsp_gpio_init();        // ← 🎯 漏了这行
+```
+
+`bsp_gpio_f1.c` 里有一道保护：
+
+```c
+bsp_err_e bsp_gpio_write(bsp_pin_e pin, int level)
+{
+    if (!pin_valid(pin)) { return BSP_ERR_PARAM; }
+    if (!s_inited)       { return BSP_ERR_STATE; }   /* ← 一直走这里 */
+    ...
+}
+```
+
+于是**每一次写引脚都被拒绝**，LED 电平从来没被改过。
+
+### 更糟的是：错误被吞了
+
+```c
+/* mod_led.c 原写法 */
+static void apply(uint8_t on)
+{
+    s_level = on ? 1u : 0u;
+    (void)bsp_gpio_write(BSP_PIN_LED0, (int)s_level);   /* ← (void) 掉了返回值 */
+}
+```
+
+**保护机制报了错，但没人看。** 于是现象就是"灯不亮、没有任何提示"。
+
+> 这就是本项目一直在强调「**不允许静默失败**」的原因——
+> 这次是**框架自己**违反了这条规则。
+
+### 改法（三处）
+
+| 位置 | 改动 |
+|---|---|
+| `main.c` | 补 `bsp_gpio_init()`，并检查返回值（失败则闪 5 下） |
+| `main.c` | `mod_led_init()` 的返回值也检查（失败则闪 6 下） |
+| `mod_led.c` | `apply()` 改为返回 `bsp_err_e`，`mod_led_init/set_mode` 把它传出去 |
+
+### 加了回归测试
+
+`test_mod_led.c` 里给假 GPIO 加了"可注入错误"：
+
+```c
+s_write_result = BSP_ERR_STATE;
+CHECK(mod_led_init() == BSP_ERR_STATE, "GPIO 报错时 mod_led_init 返回同一错误（不静默）");
+CHECK(mod_led_set_mode(MOD_LED_ON) == BSP_ERR_STATE, "GPIO 报错时 set_mode 也传出来");
+```
+
+**8 个测试套件全部通过（含新用例）。**
+
+### 教训（写给未来的自己和评审）
+
+1. **"保护机制"和"错误处理"必须成对出现**。
+   只有前者，就会变成"什么也不做，但也没人知道"。
+2. **硬件问题的排查要靠"造出可区分的信息"**：
+   启动自检闪灯把一句"灯不闪"拆成了 4 种可分辨的故障。
+3. **换板子是最廉价的排除法**：现象一模一样 → 硬件嫌疑基本排除。
+4. **真机才会暴露这类 bug**：PC 上的单元测试里，假 GPIO 永远返回 `BSP_OK`，
+   所以"忘了 init"在 PC 上测不出来——**这正是必须有真机环节的理由。**
+
+---
 ## 记录模板（下次照着填）
 ```
 ## 记录 NN · <测什么>（YYYY-MM-DD）

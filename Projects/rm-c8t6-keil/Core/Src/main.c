@@ -114,6 +114,16 @@ int main(void)
     }
 
     /* ---- 框架初始化（顺序有讲究） ---- */
+    /*
+     * ⚠️ 这一行不能漏（2026-12-07 真机踩过）：
+     *    bsp_gpio_write() 内部有"未初始化就拒绝执行"的保护，
+     *    漏了 init 会导致之后所有写引脚都返回 BSP_ERR_STATE，
+     *    表现就是 **灯死活不闪、但没有任何报错**。
+     */
+    if (bsp_gpio_init() != BSP_OK) {
+        boot_beacon(5u, 100u, 150u);   /* 五快闪 = GPIO 层初始化失败 */
+    }
+
     uart_cfg.baudrate = 115200u;
     (void)bsp_uart_init((uint8_t)BSP_UART_1, &uart_cfg);   /* 先有串口 */
     (void)bsp_log_bind_uart();                             /* 再把日志接到串口 */
@@ -127,7 +137,38 @@ int main(void)
     }
 
     (void)bsp_tick_init();                                 /* 启动 TIM4，开始走时 */
-    (void)mod_led_init();
+
+    /* ---- 第二级自检：等 1 秒，看 1ms 时基到底走没走 ----
+     *   3 快闪 = TIM4 中断正常（tick 已涨到 ~1000）
+     *   4 快闪 = TIM4 没进来（tick 仍是 0）→ 后面退化成原始心跳
+     */
+    HAL_Delay(1000u);
+    {
+        uint32_t t1 = bsp_tick_ms();
+        log_info("tick after 1s = %lu", (unsigned long)t1);
+
+        if (t1 >= 500u) {
+            boot_beacon(3u, 100u, 150u);
+        } else {
+            boot_beacon(4u, 100u, 150u);
+
+            /*
+             * TIM4 没跑起来时，至少别让板子"看起来死了"：
+             * 用 HAL_GetTick（SysTick，已证明正常）做一条原始心跳，
+             * 这样能区分"板子活着但框架时基坏了"和"板子根本没活"。
+             */
+            for (;;)
+            {
+                uint32_t last_raw = HAL_GetTick();
+                while ((HAL_GetTick() - last_raw) < 500u) { }
+                HAL_GPIO_TogglePin(GPIOC, GPIO_PIN_13);
+            }
+        }
+    }
+
+    if (mod_led_init() != BSP_OK) {
+        boot_beacon(6u, 100u, 150u);   /* 六快闪 = 指示灯初始化失败（多半是 GPIO 没 init） */
+    }
     (void)mod_led_set_mode(MOD_LED_BLINK_SLOW);            /* 1Hz 心跳 */
     log_info("init done");
 

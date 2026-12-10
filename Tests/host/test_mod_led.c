@@ -18,6 +18,7 @@
 /* ================= 假 GPIO 实现 ================= */
 static int s_last_level = -1;
 static int s_write_count = 0;
+static bsp_err_e s_write_result = BSP_OK;   /* 可注入错误，用来验证"错误不被吞掉" */
 
 bsp_err_e bsp_gpio_init(void)                       { return BSP_OK; }
 bsp_err_e bsp_gpio_toggle(bsp_pin_e pin)            { (void)pin; s_last_level = !s_last_level; s_write_count++; return BSP_OK; }
@@ -28,7 +29,7 @@ bsp_err_e bsp_gpio_write(bsp_pin_e pin, int level)
     (void)pin;
     s_last_level = level ? 1 : 0;
     s_write_count++;
-    return BSP_OK;
+    return s_write_result;
 }
 /* ================================================ */
 
@@ -114,6 +115,13 @@ int main(void)
     s_write_count = 0;
     mod_led_tick(400);
     CHECK(s_write_count == 0, "切回后计时从 0 开始，400ms 不翻转");
+
+    /* 9. 回归：GPIO 未初始化时，mod_led 必须把错误传出来，不能静默失败
+     *    （2026-12-07 真机踩过：main 漏了 bsp_gpio_init，灯死活不闪且无报错） */
+    s_write_result = BSP_ERR_STATE;
+    CHECK(mod_led_init() == BSP_ERR_STATE, "GPIO 报错时 mod_led_init 返回同一错误（不静默）");
+    CHECK(mod_led_set_mode(MOD_LED_ON) == BSP_ERR_STATE, "GPIO 报错时 set_mode 也把错误传出来");
+    s_write_result = BSP_OK;
 
     printf("== %s（失败 %d 项）==\n", s_fail ? "未通过" : "全部通过", s_fail);
     return (s_fail == 0) ? 0 : 1;

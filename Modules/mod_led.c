@@ -20,10 +20,16 @@ static uint32_t       s_accum  = 0u;   /* 累计毫秒 */
 static uint8_t        s_level  = 0u;   /* 当前输出电平 */
 static uint8_t        s_err_step = 0u; /* 故障模式：0..3 */
 
-static void apply(uint8_t on)
+/*
+ * 返回值必须往上传。
+ * 教训（2026-12-07 真机）：main() 忘了调 bsp_gpio_init()，
+ * bsp_gpio_write() 一律返回 BSP_ERR_STATE，而这里 (void) 掉了 ——
+ * 结果灯死活不闪，却没有任何地方报错。**"不许静默失败"要落到实处。**
+ */
+static bsp_err_e apply(uint8_t on)
 {
     s_level = on ? 1u : 0u;
-    (void)bsp_gpio_write(BSP_PIN_LED0, (int)s_level);
+    return bsp_gpio_write(BSP_PIN_LED0, (int)s_level);
 }
 
 bsp_err_e mod_led_init(void)
@@ -31,8 +37,7 @@ bsp_err_e mod_led_init(void)
     s_mode  = MOD_LED_OFF;
     s_accum = 0u;
     s_err_step = 0u;
-    apply(0u);
-    return BSP_OK;
+    return apply(0u);      /* 引脚没初始化会在这里返回 BSP_ERR_STATE */
 }
 
 bsp_err_e mod_led_set_mode(mod_led_mode_e mode)
@@ -50,7 +55,7 @@ bsp_err_e mod_led_set_mode(mod_led_mode_e mode)
          * 早先闪烁模式会沿用上一次的电平，导致"第一次闪烁从亮还是从灭开始"取决于历史，
          * 现场看灯的人根本没法判断状态 —— 这是单元测试暴露的。
          */
-        apply((mode == MOD_LED_ON) ? 1u : 0u);
+        return apply((mode == MOD_LED_ON) ? 1u : 0u);
     }
     return BSP_OK;
 }
