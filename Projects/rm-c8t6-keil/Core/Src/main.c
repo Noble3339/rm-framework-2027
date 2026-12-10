@@ -186,21 +186,42 @@ int main(void)
      *   3 快闪 = TIM4 中断正常（tick 已涨到 ~1000）
      *   4 快闪 = TIM4 没进来（tick 仍是 0）→ 后面退化成原始心跳
      */
-    HAL_Delay(1000u);
+    HAL_Delay(500u);
     {
-        uint32_t t1 = bsp_tick_ms();
-        log_info("tick after 1s = %lu", (unsigned long)t1);
+        /*
+         * 时基自检（寄存器级）：
+         *   不只看 tick，还要看 TIM4 的寄存器，把"不动"分成四层：
+         *     5 = 一切正常
+         *     7 = TIM4 根本没使能（CEN=0）→ HAL 启动失败
+         *     8 = 使能了但没开更新中断（UIE=0）→ Start_IT 没生效
+         *     6 = 在跑、中断也开着，但计数器不动（CNT 不变）→ 定时器时钟没进来
+         *     9 = 计数器在动、中断开着，但 tick 不涨 → 中断没进 / 回调没被调用
+         */
+        uint32_t t1  = bsp_tick_ms();
+        uint32_t c1  = TIM4->CNT;
+        uint32_t cen = (TIM4->CR1  & TIM_CR1_CEN)  ? 1u : 0u;
+        uint32_t uie = (TIM4->DIER & TIM_DIER_UIE) ? 1u : 0u;
+        uint32_t c2;
 
-        if (t1 >= 500u) {
-            boot_beacon(5u, 180u, 250u);   /* 5 = 时基正常（长闪） */
-        } else {
-            boot_beacon(6u, 180u, 250u);   /* 6 = 时基没走（长闪） */
+        HAL_Delay(50u);
+        c2 = TIM4->CNT;
 
-            /*
-             * TIM4 没跑起来时，至少别让板子"看起来死了"：
-             * 用 HAL_GetTick（SysTick，已证明正常）做一条原始心跳，
-             * 这样能区分"板子活着但框架时基坏了"和"板子根本没活"。
-             */
+        log_info("tick=%lu cen=%lu uie=%lu cnt=%lu->%lu",
+                 (unsigned long)t1, (unsigned long)cen, (unsigned long)uie,
+                 (unsigned long)c1, (unsigned long)c2);
+
+        if (t1 >= 250u)    { boot_beacon(5u, 180u, 250u); }   /* 全好 */
+        else if (!cen)     { boot_beacon(7u, 180u, 250u); }   /* 定时器没使能 */
+        else if (!uie)     { boot_beacon(8u, 180u, 250u); }   /* 更新中断没开 */
+        else if (c1 == c2) { boot_beacon(6u, 180u, 250u); }   /* 计数不动 */
+        else               { boot_beacon(9u, 180u, 250u); }   /* 中断没进 */
+
+        /*
+         * 无论哪一档，后面都继续往"原始心跳"退化一次，
+         * 保证板子上电后一定能看到灯在动 —— 否则没串口时无从判断死活。
+         */
+        if (t1 < 250u)
+        {
             for (;;)
             {
                 uint32_t last_raw = HAL_GetTick();
