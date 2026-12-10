@@ -119,6 +119,7 @@ $checks = @(
     @{ name = "文档完整性"; script = "check_docs.ps1" },
     @{ name = "文档链接";   script = "check_links.ps1" },
     @{ name = "接口实现";   script = "check_api_impl.ps1" },
+    @{ name = "工程完整性"; script = "check_projects.ps1" },
     @{ name = "克隆自包含"; script = "check_clone.ps1" }
 )
 
