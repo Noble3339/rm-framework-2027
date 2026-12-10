@@ -53,6 +53,37 @@ static void MX_TIM4_Init(void);
 void Error_Handler(void);
 
 /**
+ * @brief 启动自检闪灯（**不依赖任何中断、不依赖框架**）
+ *
+ * 为什么单独写这个：
+ *   "灯不闪"这个现象太笼统了——可能是没进 main、可能是时钟没起来、
+ *   可能是 TIM4 中断没进、也可能是 GPIO 配错。光看一颗不亮的灯，谁都没法判断。
+ *
+ *   所以在上电后立刻用**阻塞延时**闪几次，把 LED 变成一个"能说话的信号灯"：
+ *     闪 1 次慢的（约 0.5 秒）：HSE 晶振正常，跑在 72MHz
+ *     闪 2 次快的（约 0.25 秒）：HSE 没起来，已自动降级到 HSI 64MHz
+ *     完全不闪：程序根本没跑到 main（复位/供电/启动文件问题）
+ *     闪一下就停：程序卡在 HAL_Delay 里（SysTick 没工作）
+ *
+ * @note 用的是 HAL_Delay（SysTick 阻塞延时），所以它同时也验证了 SysTick 是否正常。
+ * @param count  闪几次
+ * @param on_ms  亮的时间
+ * @param off_ms 灭的时间
+ */
+static void boot_beacon(uint8_t count, uint16_t on_ms, uint16_t off_ms)
+{
+    uint8_t i;
+
+    for (i = 0u; i < count; i++)
+    {
+        HAL_GPIO_WritePin(GPIOC, GPIO_PIN_13, GPIO_PIN_RESET);   /* 低电平点亮 */
+        HAL_Delay(on_ms);
+        HAL_GPIO_WritePin(GPIOC, GPIO_PIN_13, GPIO_PIN_SET);
+        HAL_Delay(off_ms);
+    }
+}
+
+/**
  * @brief TIM4 中断入口。
  * @note  这里只转给 HAL，HAL 再回调 HAL_TIM_PeriodElapsedCallback，
  *        由 bsp_hal_callback.c 转成 bsp_tick_inc()。
@@ -74,6 +105,13 @@ int main(void)
     MX_GPIO_Init();
     MX_USART1_UART_Init();
     MX_TIM4_Init();
+
+    /* ---- 启动自检：先把"我活到这一步了"用灯说出来 ---- */
+    if (s_clk_fallback) {
+        boot_beacon(2u, 120u, 200u);   /* 两快闪：HSI 兜底 */
+    } else {
+        boot_beacon(1u, 400u, 300u);   /* 一慢闪：HSE 正常 */
+    }
 
     /* ---- 框架初始化（顺序有讲究） ---- */
     uart_cfg.baudrate = 115200u;
